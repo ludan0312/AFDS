@@ -1,0 +1,49 @@
+# AFDS Python SDK（P1-E1 本地合成范围）
+
+版本 `0.1.0-dev`，针对 AFDS NAS `0.4.0-dev` 的 v1 协议。**只实现了 `synthetic.relay` 本地合成闭环**：没有真实截屏/视频流、远程输入、MCP 适配、文件上传或公网功能。运行时只用 Python 3.13 标准库（`ssl`、`socket`、`json`、`secrets` 等），不依赖第三方 pip 包。
+
+本工位暂不提供发布打包元数据；把 `sdk/python` 加入 `PYTHONPATH`（或 `sys.path`）后导入 `afds_sdk`。发布打包、类型存根和最终许可声明留到后续发布收口。
+
+## 最小用法
+
+```python
+from afds_sdk import NasClient
+
+client = NasClient(
+    "127.0.0.1", 49157,
+    cafile="/path/to/server-ca.pem",
+    certfile="/path/to/client.crt",
+    keyfile="/path/to/client.key",
+    server_hostname="localhost",
+)
+client.connect()
+try:
+    for device in client.device_status():
+        print(device.device_id, device.online, device.capabilities)
+
+    pending = client.request_session("device-sim-01")
+    session = pending.wait(timeout=50)     # 等设备本人在本地批准；不自动续权
+
+    # 设备侧也应打开同一 session 的媒体后才会有对端转发。
+    # 媒体只在内存中有界转发；队列/对端超时会使会话停止。
+    with client.open_media(session) as media:
+        media.send(b"opaque synthetic bytes")
+        # reply = media.recv(timeout=5)
+
+    client.stop_session(session)
+finally:
+    client.close()
+```
+
+`NasClient` 是单线程同步客户端，不是线程安全的。它总是验证私有 CA、服务器证书/主机名并强制 TLS 1.3 mTLS。证书/私钥通过文件路径提供；SDK 不打印、不缓存到磁盘、没有遥测。
+
+## 行为边界
+
+- **不自动重试非幂等操作。** `request_session`、`stop_session` 等失败后不会自动重发；批准 ID/会话 ID 一旦消费或失效，必须由设备/所有者重新授权。`reconnect()` 只丢弃旧连接并重新 TLS/hello，**不会恢复任何旧授权**。
+- **协议违规/发送超时后连接不可继续用。** 帧级 `ProtocolError`、帧中途接收超时或发送超时会废弃该连接；调用方须显式关闭/重连，不能把旧连接继续当同步流使用。空闲等待超时不会破坏尚未开始的帧边界，可继续读。
+- `request_session(...).wait()` 只会等待这一个 `authorization_id`：设备拒绝抛 `SessionDenied`，45 秒待批准超时抛 `SessionExpired`，其它服务端拒绝抛 `ServerError`（带分类 `code`）；传输丢失抛 `ConnectionClosed`/`TransportError`。网络超时是 `TimeoutError`。
+- `open_media(session)` 只是另开一条绑定当前 TLS 身份的二进制 WSS。服务端可能先完成 WebSocket 升级、随后关闭无效/过期会话，所以“升级成功”不代表已授权；必须经过有效批准且同会话双方都接入才可能收到数据。不要把它当确认句柄。
+- `sdk/python` 只在 P1-E1 的本地合成设备/客户端验收中使用；真实 RSA/ECDSA 证书由管理员按 [NAS 文档](../../docs/nas.md) 提供，不要把真实私钥写入仓库或聊天。
+- `sdk/python` 没有依赖安装脚本、发布 wheel 或 `pyproject.toml`；版本与许可以 P1-G 发布收口为准。本阶段只按仓库内源码路径导入。
+
+P1-E1 的自动化模拟脚本见 [tests/e1_simulation.py](../../tests/e1_simulation.py) 与 [tests/e1_expiry.py](../../tests/e1_expiry.py)，实测记录见 [P1-E1 验收记录](../../docs/acceptance/P1-E1.md)。

@@ -1,0 +1,505 @@
+"""Synchronous AFDS v1 client for the local synthetic P1-D/NAS boundary."""
+
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass
+import json
+import os
+import secrets
+import time
+from typing import Any, Callable, Iterable
+
+from ._ws import MAX_MESSAGE_BYTES, TLSWebSocket
+from .errors import (
+    ConnectionClosed,
+    ProtocolError,
+    ServerError,
+    SessionDenied,
+    SessionExpired,
+    TransportError,
+)
+
+PROTOCOL_VERSION = 1
+MAX_CONTROL_BYTES = 16 * 1024
+MAX_MEDIA_BYTES = MAX_MESSAGE_BYTES
+SUPPORTED_SCOPES = ("synthetic.relay",)
+DEFAULT_SESSION_WAIT = 50.0
+
+
+@dataclass(frozen=True)
+class DeviceInfo:
+    device_id: str
+    online: bool
+    capabilities: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Session:
+    session_id: str
+    device_id: str
+    client_id: str
+    scopes: tuple[str, ...]
+    expires_in_ms: int
+
+
+class PendingSession:
+    """A single session.request waiting for the device's local decision."""
+
+    def __init__(
+        self,
+        client: "NasClient",
+        *,
+        request_id: str,
+        authorization_id: str,
+        expires_in_ms: int,
+    ):
+        self._client = client
+        self.request_id = request_id
+        self.authorization_id = authorization_id
+        self.expires_in_ms = expires_in_ms
+
+    def wait(self, timeout: float = DEFAULT_SESSION_WAIT) -> Session:
+        """Wait for this authorization only; never reuses it after resolution."""
+        if timeout <= 0:
+            raise TimeoutError("session wait timeout")
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("timed out waiting for local approval")
+            message = self._client._wait_message(
+                lambda item: (
+                    item.get("type") == "session.approved"
+                    and item.get("authorization_id") == self.authorization_id
+                )
+                or (
+                    item.get("type") in ("session.denied", "session.expired")
+                    and item.get("authorization_id") == self.authorization_id
+                )
+                or (
+                    item.get("type") == "error"
+                    and (
+                        item.get("request_id") == self.request_id
+                        or item.get("request_id") is None
+                    )
+                ),
+                remaining,
+            )
+            kind = message.get("type")
+            if kind == "session.approved":
+                return _parse_session(message.get("session"))
+            if kind == "session.denied":
+                raise SessionDenied(self.authorization_id)
+            if kind == "session.expired":
+                raise SessionExpired(self.authorization_id)
+            raise ServerError(
+                str(message.get("code", "invalid_response")),
+                message.get("request_id"),
+            )
+
+
+class MediaChannel:
+    """One side of an already-approved synthetic binary relay session."""
+
+    def __init__(self, websocket: TLSWebSocket):
+        self._ws = websocket
+        self._closed = False
+
+    def send(self, data: bytes | bytearray | memoryview) -> None:
+        if self._closed:
+            raise ConnectionClosed("media channel is closed")
+        self._ws.send_binary(data)
+
+    def recv(self, timeout: float | None = None) -> bytes:
+        if self._closed:
+            raise ConnectionClosed("media channel is closed")
+        try:
+            return self._ws.recv_binary(timeout)
+        except ConnectionClosed:
+            self._closed = True
+            raise
+
+    def close(self) -> None:
+        if not self._closed:
+            self._closed = True
+            self._ws.close()
+
+    def abort(self) -> None:
+        if not self._closed:
+            self._closed = True
+            self._ws.abort()
+
+    def __enter__(self) -> "MediaChannel":
+        return self
+
+    def __exit__(self, *_error: object) -> None:
+        self.close()
+
+
+class NasClient:
+    """One single-threaded, policy-explicit authenticated client connection.
+
+    Certificates are always verified against the private CA and server name;
+    the client certificate/key supply the mTLS identity. No bearer token or
+    reconnect state is stored. ``connect`` and ``reconnect`` never restore a
+    previous session.
+    """
+
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        *,
+        cafile: str | os.PathLike[str],
+        certfile: str | os.PathLike[str],
+        keyfile: str | os.PathLike[str],
+        server_hostname: str | None = None,
+        timeout: float = 5.0,
+    ):
+        self.host = host
+        self.port = int(port)
+        self.cafile = os.fspath(cafile)
+        self.certfile = os.fspath(certfile)
+        self.keyfile = os.fspath(keyfile)
+        self.server_hostname = server_hostname
+        self.timeout = float(timeout)
+        self._ws: TLSWebSocket | None = None
+        self._events: deque[dict[str, Any]] = deque()
+        self._identity: str | None = None
+        self._closed_by_user = False
+
+    @property
+    def connected(self) -> bool:
+        return (
+            self._ws is not None
+            and not self._closed_by_user
+            and self._ws.is_open
+        )
+
+    @property
+    def identity(self) -> str | None:
+        return self._identity
+
+    def __enter__(self) -> "NasClient":
+        self.connect()
+        return self
+
+    def __exit__(self, *_error: object) -> None:
+        self.close()
+
+    def _websocket(self, path: str) -> TLSWebSocket:
+        try:
+            return TLSWebSocket.connect(
+                host=self.host,
+                port=self.port,
+                path=path,
+                cafile=self.cafile,
+                certfile=self.certfile,
+                keyfile=self.keyfile,
+                server_hostname=self.server_hostname,
+                timeout=self.timeout,
+                max_message_size=MAX_MEDIA_BYTES,
+            )
+        except (OSError, TransportError) as error:
+            if isinstance(error, ConnectionClosed):
+                raise
+            if isinstance(error, TimeoutError):
+                raise
+            if isinstance(error, TransportError):
+                raise
+            raise TransportError("could not establish TLS transport") from error
+
+    def connect(self) -> "NasClient":
+        """Open a fresh mTLS WSS connection and complete ``hello``.
+
+        This never reestablishes authorization or reuses session identifiers.
+        """
+        if self._ws is not None and not self._closed_by_user:
+            raise RuntimeError("already connected; call close or reconnect")
+        self._events.clear()
+        ws = self._websocket("/v1/control")
+        try:
+            ws.send_text(_json({"v": PROTOCOL_VERSION, "type": "hello"}))
+            message = self._decode_control(ws.recv_text(self.timeout))
+            if message.get("type") == "error":
+                raise ServerError(str(message.get("code", "invalid_response")))
+            if message.get("type") != "welcome":
+                raise ProtocolError("expected welcome")
+            if (
+                type(message.get("protocol_version")) is not int
+                or message.get("protocol_version") != PROTOCOL_VERSION
+            ):
+                raise ProtocolError("server protocol version mismatch")
+            if message.get("role") != "client":
+                raise ProtocolError("server did not identify this connection as client")
+            identity = message.get("identity")
+            if not isinstance(identity, str) or not identity:
+                raise ProtocolError("invalid identity in welcome")
+        except Exception:
+            ws.close()
+            raise
+        self._ws = ws
+        self._closed_by_user = False
+        self._identity = identity
+        return self
+
+    def reconnect(self) -> "NasClient":
+        """Drop the old transport and connect anew; no old session is resumed."""
+        self.close()
+        return self.connect()
+
+    def abort(self) -> None:
+        """Simulate an abrupt transport loss without a session.stop message."""
+        ws, self._ws = self._ws, None
+        self._events.clear()
+        self._closed_by_user = True
+        self._identity = None
+        if ws is not None:
+            ws.abort()
+
+    def close(self) -> None:
+        ws, self._ws = self._ws, None
+        self._events.clear()
+        self._closed_by_user = True
+        self._identity = None
+        if ws is not None:
+            ws.close()
+
+    @staticmethod
+    def _decode_control(text: str) -> dict[str, Any]:
+        if len(text.encode("utf-8")) > MAX_CONTROL_BYTES:
+            raise ProtocolError("control message exceeds v1 limit")
+        try:
+            message = json.loads(text)
+        except json.JSONDecodeError as error:
+            raise ProtocolError("invalid JSON control message") from error
+        if (
+            not isinstance(message, dict)
+            or type(message.get("v")) is not int
+            or message.get("v") != PROTOCOL_VERSION
+            or not isinstance(message.get("type"), str)
+        ):
+            raise ProtocolError("invalid control message envelope")
+        return message
+
+    def _read_control(self, timeout: float | None) -> dict[str, Any]:
+        if self._ws is None:
+            raise ConnectionClosed("not connected")
+        return self._decode_control(self._ws.recv_text(timeout))
+
+    def _next_message(self, timeout: float | None) -> dict[str, Any]:
+        if self._events:
+            return self._events.popleft()
+        return self._read_control(timeout)
+
+    def _wait_message(
+        self,
+        matches: Callable[[dict[str, Any]], bool],
+        timeout: float | None,
+    ) -> dict[str, Any]:
+        deadline = None if timeout is None else time.monotonic() + timeout
+        # Preserve queued order, but do not let an unrelated earlier event
+        # prevent finding an already buffered reply.
+        for _ in range(len(self._events)):
+            message = self._events.popleft()
+            if matches(message):
+                return message
+            self._events.append(message)
+        while True:
+            remaining = None if deadline is None else deadline - time.monotonic()
+            if remaining is not None and remaining <= 0:
+                raise TimeoutError("timed out waiting for NAS response")
+            message = self._read_control(remaining)
+            if matches(message):
+                return message
+            self._events.append(message)
+
+    def _wait_response(
+        self,
+        request_id: str,
+        expected_type: str,
+        timeout: float | None,
+    ) -> dict[str, Any]:
+        message = self._wait_message(
+            lambda item: (
+                item.get("type") == expected_type
+                and item.get("request_id") == request_id
+            )
+            or (
+                item.get("type") == "error"
+                and (
+                    item.get("request_id") == request_id
+                    or item.get("request_id") is None
+                )
+            ),
+            timeout,
+        )
+        if message.get("type") == "error":
+            raise ServerError(
+                str(message.get("code", "invalid_response")),
+                message.get("request_id"),
+            )
+        return message
+
+    @staticmethod
+    def _request_id() -> str:
+        return "sdk-" + secrets.token_hex(12)
+
+    def device_status(self, timeout: float | None = None) -> tuple[DeviceInfo, ...]:
+        request_id = self._request_id()
+        self._send_client(
+            {
+                "v": PROTOCOL_VERSION,
+                "type": "device.status",
+                "request_id": request_id,
+            }
+        )
+        message = self._wait_response(
+            request_id,
+            "device.status",
+            self.timeout if timeout is None else timeout,
+        )
+        devices = message.get("devices")
+        if not isinstance(devices, list):
+            raise ProtocolError("invalid device.status response")
+        result = []
+        for item in devices:
+            if not isinstance(item, dict):
+                raise ProtocolError("invalid device status entry")
+            device_id = item.get("device_id")
+            online = item.get("online")
+            capabilities = item.get("capabilities")
+            if (
+                not isinstance(device_id, str)
+                or type(online) is not bool
+                or not isinstance(capabilities, list)
+                or not all(isinstance(value, str) for value in capabilities)
+            ):
+                raise ProtocolError("invalid device status fields")
+            result.append(
+                DeviceInfo(device_id, online, tuple(capabilities))
+            )
+        return tuple(result)
+
+    def request_session(
+        self,
+        device_id: str,
+        scopes: Iterable[str] = SUPPORTED_SCOPES,
+        timeout: float | None = None,
+    ) -> PendingSession:
+        if isinstance(scopes, str):
+            raise ValueError("scopes must be an iterable of scope strings")
+        requested = tuple(scopes)
+        if not requested or len(set(requested)) != len(requested):
+            raise ValueError("scopes must be non-empty and unique")
+        if any(scope not in SUPPORTED_SCOPES for scope in requested):
+            raise ValueError("only synthetic.relay is available in P1-E1")
+        request_id = self._request_id()
+        self._send_client(
+            {
+                "v": PROTOCOL_VERSION,
+                "type": "session.request",
+                "request_id": request_id,
+                "device_id": device_id,
+                "scopes": list(requested),
+            }
+        )
+        message = self._wait_response(
+            request_id,
+            "session.pending",
+            self.timeout if timeout is None else timeout,
+        )
+        authorization_id = message.get("authorization_id")
+        expires_in_ms = message.get("expires_in_ms")
+        if (
+            not isinstance(authorization_id, str)
+            or len(authorization_id) != 32
+            or type(expires_in_ms) is not int
+            or expires_in_ms <= 0
+        ):
+            raise ProtocolError("invalid session.pending response")
+        return PendingSession(
+            self,
+            request_id=request_id,
+            authorization_id=authorization_id,
+            expires_in_ms=expires_in_ms,
+        )
+
+    def stop_session(
+        self,
+        session: Session | str,
+        timeout: float | None = None,
+    ) -> None:
+        session_id = session.session_id if isinstance(session, Session) else session
+        self._send_client(
+            {
+                "v": PROTOCOL_VERSION,
+                "type": "session.stop",
+                "session_id": session_id,
+            }
+        )
+        message = self._wait_message(
+            lambda item: (
+                item.get("type") == "session.stopped"
+                and item.get("session_id") == session_id
+            )
+            # stop has no request_id in v1; consume only a server error that
+            # cannot belong to an earlier request-id-bearing request.
+            or (
+                item.get("type") == "error"
+                and item.get("request_id") is None
+            ),
+            self.timeout if timeout is None else timeout,
+        )
+        if message.get("type") == "error":
+            raise ServerError(str(message.get("code", "invalid_response")))
+
+    def next_event(self, timeout: float | None = None) -> dict[str, Any]:
+        """Return the next unsolicited or not-yet-consumed control event."""
+        return self._next_message(self.timeout if timeout is None else timeout)
+
+    def open_media(self, session: Session | str) -> MediaChannel:
+        session_id = session.session_id if isinstance(session, Session) else session
+        ws = self._websocket(f"/v1/media?session={session_id}")
+        return MediaChannel(ws)
+
+    def _send_client(self, message: dict[str, Any]) -> None:
+        if self._ws is None or self._closed_by_user:
+            raise ConnectionClosed("not connected")
+        encoded = _json(message)
+        if len(encoded.encode("utf-8")) > MAX_CONTROL_BYTES:
+            raise ValueError("control message too large")
+        self._ws.send_text(encoded)
+
+
+def _json(value: dict[str, Any]) -> str:
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=True)
+
+
+def _parse_session(value: object) -> Session:
+    if not isinstance(value, dict):
+        raise ProtocolError("invalid session object")
+    session_id = value.get("session_id")
+    device_id = value.get("device_id")
+    client_id = value.get("client_id")
+    scopes = value.get("scopes")
+    expires_in_ms = value.get("expires_in_ms")
+    if (
+        not isinstance(session_id, str)
+        or len(session_id) != 64
+        or not isinstance(device_id, str)
+        or not isinstance(client_id, str)
+        or not isinstance(scopes, list)
+        or not all(isinstance(scope, str) for scope in scopes)
+        or type(expires_in_ms) is not int
+        or expires_in_ms <= 0
+    ):
+        raise ProtocolError("invalid approved session fields")
+    return Session(
+        session_id=session_id,
+        device_id=device_id,
+        client_id=client_id,
+        scopes=tuple(scopes),
+        expires_in_ms=expires_in_ms,
+    )
