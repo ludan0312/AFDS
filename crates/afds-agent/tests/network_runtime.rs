@@ -319,6 +319,7 @@ impl TestEnv {
             "server_name": "localhost",
             "auto_connect": auto_connect,
             "auto_approve_synthetic": auto_connect,
+            "auto_approve_real": false,
             "server_ca": "custom-root-ca.pem",
             "client_certificate": "custom-client-cert.pem",
             "client_private_key": "custom-client-key.pem",

@@ -8,7 +8,8 @@
   "client_certificate": "device-chain.pem",
   "client_private_key": "device-key.pem",
   "auto_connect": false,
-  "auto_approve_synthetic": false,
+  "auto_approve_synthetic": true,
+  "auto_approve_real": true,
   "heartbeat_interval_ms": 15000,
   "blocked_packages": [],
   "privacy": {

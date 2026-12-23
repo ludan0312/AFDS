@@ -1,5 +1,7 @@
 # 安全与隐私边界
 
+> **1.1.0 最终授权模式（所有者明确指示）：** 默认 `auto_connect=true`、`auto_approve_synthetic=true`、`auto_approve_real=true`。**所有功能（合成回显、真实截图/帧流/输入/打开应用）默认自动批准，只保留所有者手动停止权。** 手机在线且 NAS 接受客户端证书期间，客户端无需逐次确认即可采集屏幕并操作手机；这等同对授权客户端长期完全授权。本文件下面关于“真实 scope 永不自动批准/仅手动”的段落在 1.1.0 为历史或显式 `auto_approve_real=false` 模式；当前最终部署以本段为准。
+
 ## P1-E2b 真实采集/受限控制（真机自验完成，待所有者最终确认）
 
 工作区新增 `capture.snapshot` 与 `ui.action`（`capture.stream` 仍未实现）。真实 scope 不会由 `auto_approve_synthetic` 自动批准；即使自动合成模式开启，真实请求仍需本人在带 `:r` 标记的 WebUI 提示上二次确认，批准后状态 `net-active:<sid>:r`。手机媒体帧从合成 opaque echo 切换为受 scope 约束的 JSON 命令：只允许获得 `capture.snapshot` 的 `snapshot`、获得 `ui.action` 的有限 `tap`/`swipe`/`back`/`home`/`launch`。`launch` 默认允许任意合法包名，但拒绝 root-owned `config.json` 的 `blocked_packages` 黑名单（默认空，可在 WebUI“应用黑名单”手动设置，最多 64 个，保存后原子写入 0600 配置并对下一次 `launch` 立即生效）。黑名单不是权限隔离：不列入黑名单的任意应用都能在本次批准会话启动，仍不能文本输入、shell、路径、长按/多指或任意读取应用数据。

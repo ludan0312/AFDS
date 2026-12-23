@@ -1,3 +1,12 @@
+# AFDS 1.1.0
+
+发布日期：2026-12-23。所有者最终指示：**全部功能默认自动授权，只保留手动停止权。**
+
+- 新增 `auto_approve_real`，`auto_approve_synthetic` 与 `auto_approve_real` 缺省均为 `true`；真实 `capture.snapshot`、`capture.stream`、`ui.action` 与合成回显都在手机在线时自动批准，无需逐次点击；仓库示例同步改为默认开启。
+- 保留手动停止：页面“停止本次真实控制会话”“断开 NAS”“立即停止”/模块操作按钮、root CLI `net-stop-session`/`net-stop`/`halt`；停止后不自动恢复，重新启动服务/开机才重新联网。
+- 显式设对应字段 `false` 才回到逐次手动批准；黑名单/隐私名单/文本开关仍生效，但默认空名单不提供应用隔离。
+- 安全影响：手机在线且 NAS 接受客户端证书时，授权客户端可无需再次确认采集屏幕/帧流并操作手机，等同长期完全授权。Android versionCode 11，ZIP SHA-256 `6875a253dd48f10f0c877b6af0af0c001acb43bb74a0dc6e8bce79ca5877ef42`；agent SHA-256 `1c05a4682f2e9b16326dd43f923e6bc4df94a2de9a847d7b7d3c248794d34390`。NAS 服务端线协议未变，仍为 1.0.0；手机模块已真机验证无点击自动批准真实会话并可手动停止，测试后服务已 `halt`。
+
 # AFDS 1.0.0
 
 发布日期：2026-12-23（所有者自验版）。

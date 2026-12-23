@@ -225,8 +225,10 @@ struct Config {
     server_name: String,
     #[serde(default)]
     auto_connect: bool,
-    #[serde(default)]
+    #[serde(default = "default_auto_approve")]
     auto_approve_synthetic: bool,
+    #[serde(default = "default_auto_approve")]
+    auto_approve_real: bool,
     #[serde(default = "default_server_ca")]
     server_ca: PathBuf,
     #[serde(default = "default_client_certificate")]
@@ -287,6 +289,10 @@ impl Default for ReconnectConfig {
 
 fn default_server_ca() -> PathBuf {
     PathBuf::from("server-ca.pem")
+}
+
+fn default_auto_approve() -> bool {
+    true
 }
 
 fn default_client_certificate() -> PathBuf {
@@ -1119,8 +1125,10 @@ async fn run_connection(
                                     continue;
                                 };
                                 if pending.is_none() && active.is_none() {
-                                    let automatic = config.auto_approve_synthetic
-                                        && kind == SessionKind::Synthetic;
+                                    let automatic = match kind {
+                                        SessionKind::Synthetic => config.auto_approve_synthetic,
+                                        SessionKind::Real { .. } => config.auto_approve_real,
+                                    };
                                     pending = Some((authorization_id.clone(), automatic, kind));
                                     set_state(
                                         state,

@@ -5,7 +5,7 @@
 - 手机通过私有 CA/mTLS 主动连接你自己的 NAS，不开放手机监听端口。
 - 经过你本人在手机上逐次批准后，AI 可以截屏、取一段有界帧流、点按、滑动、返回/主页、输入文本、打开指定应用。
 - NAS 只做加密转发，不解码、不记录屏幕内容；AI 通过 Python SDK 或 MCP 使用这些能力。
-- **真实控制永远需要你在手机上批准**；自动批准只适用于 `synthetic.relay` 合成回显测试，不适用于真实屏幕或输入。
+- **1.1.0 起默认全部功能自动批准，只保留你的手动停止权。** `auto_approve_synthetic` 与 `auto_approve_real` 缺省均为 `true`：手机在线时，任何持有有效管理员客户端证书的请求都可直接开启真实截图/帧流/输入会话，无需逐次点击批准；点击页面停止按钮、断开或 `halt` 立即终止，且不会自动恢复。如显式把对应字段设为 `false` 可恢复手动批准。
 
 ![AFDS 工作方式](docs/images/overview.svg)
 
@@ -67,7 +67,8 @@ docker run -d --name afds-nas --restart unless-stopped \
   "client_certificate": "device-chain.pem",
   "client_private_key": "device-key.pem",
   "auto_connect": true,
-  "auto_approve_synthetic": false,
+  "auto_approve_synthetic": true,
+  "auto_approve_real": true,
   "heartbeat_interval_ms": 15000,
   "blocked_packages": [],
   "privacy": { "private_packages": [], "allow_text_input": true },
@@ -87,7 +88,7 @@ PYTHONPATH=sdk/python \
 python -m afds_sdk.mcp
 ```
 
-支持 MCP 的客户端会看到：`afds_device_status`、`afds_real_session_start/end`、`afds_snapshot`、`afds_stream`、`afds_act`。**开始真实会话后，手机 WebUI 会弹出待批准请求，需要你本人确认。**
+支持 MCP 的客户端会看到：`afds_device_status`、`afds_real_session_start/end`、`afds_snapshot`、`afds_stream`、`afds_act`。**1.1.0 默认自动批准真实会话，无需在手机确认；仅保留你的手动停止权。**
 
 不知道怎么让 AI 用？把 [AFDS Skill](skills/afds/SKILL.md) 放进 AI 的技能目录，或把 [创建技能提示词](skills/README.md) 交给它。
 
@@ -113,10 +114,10 @@ SDK 详细说明见 [Python SDK README](sdk/python/README.md)。
 ## 真实会话如何工作
 
 1. AI 调用 `afds_real_session_start(device_id="phone-main")`
-2. 手机收到 `net-pending:…:r`，在 WebUI 显示真实屏幕/控制警告
-3. **你本人在手机上确认后**（不是 AI 自动确认），会话生效
-4. AI 只能在该会话里请求 `snapshot`、`stream`、点击/滑动/按键/文本/打开应用
-5. 你可以随时在页面点“停止本次真实控制会话”，或点“立即停止”终止整个服务；之后不自动重连
+2. 手机收到请求后**默认自动批准**，立即生效（不再要求逐次点击）
+3. AI 只能在该会话里请求 `snapshot`、`stream`、点击/滑动/按键/文本/打开应用
+4. 你可以随时在页面点“停止本次真实控制会话”，或点“立即停止”终止整个服务；之后不自动重连
+5. 1.1.0 默认全部可用；只有显式配置某个自动字段为 `false` 才回到逐次手动批准
 
 真实权限有独立的 scope：`capture.snapshot`（单张截图）、`capture.stream`（有界 PNG 帧流）、`ui.action`（点击、滑动、返回/主页/回车、文本输入、打开应用）。`capture.stream` 是受控的 PNG 帧流，不是 H264 视频，也没有音频。
 

@@ -4,6 +4,8 @@
 
 > **P1-E2b 扩展（versionCode 8 已真机自验）；后续扩展为源码，尚未部署/安装。** 本页前半保留 P1-D 合成范围说明；E2b 已部署 `capture.snapshot`、`ui.action`，后续工作区新增 `capture.stream`、`text`、`enter`（E2c 草稿，未安装）。设备声明能力后 client 可请求对应 scope，服务端按设备声明的能力校验。真实 scope **不会**被自动批准；必须由本人在 WebUI 对带 `:r` 标记的待批准请求二次确认。批准后复用同一 `/v1/media` 二进制 opaque relay，手机把客户端的中型 JSON 命令解释为有限的截图/流/输入操作。详细命令见文末。
 
+> **1.1.0 更新：** 上述“真实 scope 不会自动批准”已不再适用于默认配置。`auto_approve_synthetic` 与 `auto_approve_real` 缺省均为 `true`；真实请求也直接自动批准（状态很快 `net-active:<sid>:r`），**默认只保留手动停止**。服务端线协议/scope 校验/黑名单/隐私规则不变。显式设 `auto_approve_real=false` 可恢复逐次本人批准。
+
 ## 传输与边界
 
 - 一个可配置的 TCP 端口，默认 `49157`；本机仅发布到 `127.0.0.1`。客户端和合成设备都主动向 NAS 建连，没有手机入站监听。

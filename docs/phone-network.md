@@ -1,5 +1,7 @@
 # P1-E2a 手机网络配置
 
+> **1.1.0 当前默认：** `auto_approve_synthetic=true`、`auto_approve_real=true`（字段缺省即 `true`）。合成与真实 snapshot/stream/ui.action 请求在手机在线时自动批准，**只保留手动停止**；下面关于 false/逐次确认的说明是显式关闭自动或历史版本行为。仓库示例已改为 true。`auto_approve_real=false` 可恢复真实 scope 的逐次批准。
+
 手机端网络设置全部来自设备私有目录 `/data/adb/afds/network/config.json`（root:root 0700 目录、0600 文件，不在仓库/ZIP/共享存储）。仓库只提供占位示例 [phone-network.example.json](../deploy/phone-network.example.json)，**不要把真实域名、IP、证书或私钥提交进仓库**。修改配置后，重启对应服务（`afds-agent halt` 后启动或重启手机）；UI 不提供任意文件路径编辑器。
 
 ## 字段
