@@ -172,6 +172,70 @@ async fn invalid_reload_is_rejected_and_does_not_unseat_the_live_peer() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn removing_pin_used_only_by_an_active_media_connection_revokes_the_session() {
+    let harness = Harness::start().await.unwrap();
+    let primary = harness.pki.client_primary.fingerprint.clone();
+    let rotated = harness.pki.client_rotated.fingerprint.clone();
+    let policy = replace_pins(
+        &harness,
+        "client-sim-01",
+        &[primary.as_str(), rotated.as_str()],
+    );
+    harness.write_policy(&policy).unwrap();
+    harness.send_hup();
+    harness.wait_log_count("config_reloaded", 1).await.unwrap();
+
+    let (mut device, mut client) = pair(&harness).await.unwrap();
+    let session = approve_session(&mut device, &mut client, "dual-pin-session")
+        .await
+        .unwrap();
+    let media_path = format!("/v1/media?session={session}");
+    let mut device_media = harness
+        .connect(&media_path, Some(&harness.pki.device_primary))
+        .await
+        .unwrap();
+    let mut rotated_media = harness
+        .connect(&media_path, Some(&harness.pki.client_rotated))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    support::send_binary(&mut rotated_media, b"rotated-pin")
+        .await
+        .unwrap();
+    assert_eq!(
+        support::recv_binary(&mut device_media).await.unwrap(),
+        b"rotated-pin"
+    );
+
+    // Only the rotated pin is removed. Both control connections still use
+    // the primary pin and remain authorized, but the active media connection
+    // that used the rotated pin must revoke the session.
+    let policy = replace_pins(&harness, "client-sim-01", &[primary.as_str()]);
+    harness.write_policy(&policy).unwrap();
+    harness.send_hup();
+    harness.wait_log_count("config_reloaded", 2).await.unwrap();
+    for control in [&mut device, &mut client] {
+        assert!(matches!(
+            recv(control).await.unwrap(),
+            ServerMessage::SessionStopped {
+                session_id,
+                reason: StopReason::Revoked,
+                ..
+            } if session_id == session
+        ));
+    }
+    expect_closed(&mut device_media).await.unwrap();
+    expect_closed(&mut rotated_media).await.unwrap();
+    assert_status_ok(&mut client, "after-media-pin-revoked").await;
+    assert!(
+        harness
+            .connect(&media_path, Some(&harness.pki.client_rotated))
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn restart_closes_connections_and_never_resumes_an_old_session() {
     let mut harness = Harness::start().await.unwrap();
     let (mut device, mut client) = pair(&harness).await.unwrap();

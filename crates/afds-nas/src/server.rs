@@ -51,11 +51,6 @@ enum Route {
     Media { session_id: String },
 }
 
-enum MediaCommand {
-    Data(Vec<u8>),
-    Stop,
-}
-
 struct Pending {
     authorization_id: String,
     request_id: String,
@@ -65,13 +60,21 @@ struct Pending {
     deadline: Instant,
 }
 
+struct MediaBinding {
+    media_id: String,
+    principal: Principal,
+    leaf: Arc<Vec<u8>>,
+    tx: mpsc::Sender<Vec<u8>>,
+    cancel: watch::Sender<bool>,
+}
+
 struct Session {
     id: String,
     client_id: String,
     device_id: String,
     deadline: Instant,
-    client_media: Option<mpsc::Sender<MediaCommand>>,
-    device_media: Option<mpsc::Sender<MediaCommand>>,
+    client_media: Option<MediaBinding>,
+    device_media: Option<MediaBinding>,
 }
 
 #[derive(Clone)]
@@ -91,6 +94,12 @@ struct State {
 }
 
 impl State {
+    fn control_matches(&self, principal: &Principal, connection_id: &str) -> bool {
+        self.peers
+            .get(&principal.id)
+            .is_some_and(|peer| peer.connection_id == connection_id && peer.principal == *principal)
+    }
+
     fn try_send(&self, identity: &str, message: ServerMessage) -> Result<(), ErrorCode> {
         let peer = self
             .peers
@@ -122,7 +131,10 @@ impl State {
             .into_iter()
             .flatten()
         {
-            let _ = slot.try_send(MediaCommand::Stop);
+            // watch is not a bounded FIFO: this cancellation cannot be lost
+            // behind a full media data queue. Dropping `slot` also closes its
+            // data sender.
+            let _ = slot.cancel.send_replace(true);
         }
         let _ = logger.record(Event::SessionStopped);
         true
@@ -239,20 +251,39 @@ impl Runtime {
         self.record(Event::ControlDisconnected);
     }
 
+    fn connection_is_current(
+        &self,
+        principal: &Principal,
+        leaf: &[u8],
+        connection_id: &str,
+    ) -> bool {
+        let Ok(state) = self.state.lock() else {
+            return false;
+        };
+        let security = self.security();
+        security.policy.allows_pin(principal, leaf)
+            && state.control_matches(principal, connection_id)
+            && state
+                .peers
+                .get(&principal.id)
+                .is_some_and(|peer| peer.leaf.as_slice() == leaf)
+    }
+
     fn handle_control(
         &self,
         principal: &Principal,
+        connection_id: &str,
         message: ClientMessage,
     ) -> Result<(), ErrorCode> {
         let now = Instant::now();
         let mut state = self.state.lock().map_err(|_| ErrorCode::Internal)?;
+        if !state.control_matches(principal, connection_id) {
+            return Err(ErrorCode::Forbidden);
+        }
         match message {
             ClientMessage::Hello { .. } => Err(ErrorCode::AlreadyInitialized),
             ClientMessage::DeviceReady { capabilities, .. } => {
                 if principal.role != Role::Device {
-                    return Err(ErrorCode::Forbidden);
-                }
-                if !state.peers.contains_key(&principal.id) {
                     return Err(ErrorCode::Forbidden);
                 }
                 state.devices.insert(principal.id.clone(), capabilities);
@@ -489,10 +520,20 @@ impl Runtime {
         &self,
         session_id: &str,
         principal: &Principal,
-        tx: mpsc::Sender<MediaCommand>,
-    ) -> Result<(), ErrorCode> {
+        leaf: Arc<Vec<u8>>,
+        tx: mpsc::Sender<Vec<u8>>,
+        cancel: watch::Sender<bool>,
+    ) -> Result<String, ErrorCode> {
+        let media_id = random_hex(16).map_err(|_| ErrorCode::Internal)?;
         let now = Instant::now();
         let mut state = self.state.lock().map_err(|_| ErrorCode::Internal)?;
+        // Re-check the actual TLS leaf against the current snapshot while
+        // holding the state lock. A media handshake can outlive a reload that
+        // removed its pin even when another pin of the same identity remains.
+        let security = self.security();
+        if !security.policy.allows_pin(principal, &leaf) {
+            return Err(ErrorCode::Forbidden);
+        }
         let expired = state
             .sessions
             .get(session_id)
@@ -513,24 +554,36 @@ impl Runtime {
         if slot.is_some() {
             return Err(ErrorCode::IdentityAlreadyConnected);
         }
-        *slot = Some(tx);
-        Ok(())
+        *slot = Some(MediaBinding {
+            media_id: media_id.clone(),
+            principal: principal.clone(),
+            leaf,
+            tx,
+            cancel,
+        });
+        Ok(media_id)
     }
 
-    fn detach_media(&self, session_id: &str, principal: &Principal) {
+    fn detach_media(&self, session_id: &str, principal: &Principal, media_id: &str) {
         let Ok(mut state) = self.state.lock() else {
             return;
         };
-        let session = state
-            .sessions
-            .get(session_id)
-            .filter(|session| match principal.role {
-                Role::Client => session.client_id == principal.id,
-                Role::Device => session.device_id == principal.id,
-            });
-        let Some(_session) = session else {
+        let attached = state.sessions.get(session_id).is_some_and(|session| {
+            let slot = match principal.role {
+                Role::Client => session
+                    .client_media
+                    .as_ref()
+                    .filter(|_| session.client_id == principal.id),
+                Role::Device => session
+                    .device_media
+                    .as_ref()
+                    .filter(|_| session.device_id == principal.id),
+            };
+            slot.is_some_and(|media| media.media_id == media_id && media.principal == *principal)
+        });
+        if !attached {
             return;
-        };
+        }
         let reason = if principal.role == Role::Device {
             StopReason::DeviceDisconnected
         } else {
@@ -543,6 +596,7 @@ impl Runtime {
         &self,
         session_id: &str,
         principal: &Principal,
+        media_id: &str,
         data: Vec<u8>,
     ) -> Result<(), ErrorCode> {
         let now = Instant::now();
@@ -559,18 +613,27 @@ impl Runtime {
             .sessions
             .get_mut(session_id)
             .ok_or(ErrorCode::UnknownSession)?;
+        let sender_matches = |sender: &Option<MediaBinding>| {
+            sender
+                .as_ref()
+                .is_some_and(|media| media.media_id == media_id && media.principal == *principal)
+        };
         let (target, target_role) = match principal.role {
-            Role::Client if session.client_id == principal.id => {
+            Role::Client
+                if session.client_id == principal.id && sender_matches(&session.client_media) =>
+            {
                 (session.device_media.as_ref(), Role::Device)
             }
-            Role::Device if session.device_id == principal.id => {
+            Role::Device
+                if session.device_id == principal.id && sender_matches(&session.device_media) =>
+            {
                 (session.client_media.as_ref(), Role::Client)
             }
             _ => return Err(ErrorCode::Forbidden),
         };
         let outcome = match target {
             None => return Ok(()),
-            Some(tx) => tx.try_send(MediaCommand::Data(data)),
+            Some(media) => media.tx.try_send(data),
         };
         match outcome {
             Ok(()) => Ok(()),
@@ -667,7 +730,13 @@ impl Runtime {
             .sessions
             .iter()
             .filter(|(_, session)| {
-                stale.contains(&session.client_id) || stale.contains(&session.device_id)
+                let revoked_control =
+                    stale.contains(&session.client_id) || stale.contains(&session.device_id);
+                let revoked_media = [&session.client_media, &session.device_media]
+                    .into_iter()
+                    .flatten()
+                    .any(|media| !security.policy.allows_pin(&media.principal, &media.leaf));
+                revoked_control || revoked_media
             })
             .map(|(id, _)| id.clone())
             .collect();
@@ -766,6 +835,13 @@ async fn handle_control(
         }
     };
     let mut security_rx = runtime.security_tx.subscribe();
+    // Subscribe before this recheck. If a reload landed between registration
+    // and subscribe, the peer is already gone/changed and this closes it; if
+    // it lands after the check, the watch branch below closes it.
+    if !runtime.connection_is_current(&principal, &leaf, &connection_id) {
+        runtime.unregister_control(&principal.id, &connection_id, principal.role.clone());
+        return;
+    }
     let (mut sink, mut incoming) = ws.split();
     let mut initialized = false;
     loop {
@@ -828,7 +904,9 @@ async fn handle_control(
                             | ClientMessage::SessionRequest { request_id, .. } => Some(request_id.clone()),
                             _ => None,
                         };
-                        if let Err(code) = runtime.handle_control(&principal, parsed) {
+                        if let Err(code) =
+                            runtime.handle_control(&principal, &connection_id, parsed)
+                        {
                             let fatal = matches!(
                                 &code,
                                 ErrorCode::AlreadyInitialized
@@ -839,6 +917,13 @@ async fn handle_control(
                                 break;
                             }
                             if fatal {
+                                break;
+                            }
+                            if !runtime.connection_is_current(
+                                &principal,
+                                &leaf,
+                                &connection_id,
+                            ) {
                                 break;
                             }
                         }
@@ -869,10 +954,20 @@ async fn handle_media(
     runtime: Runtime,
 ) {
     let (mut sink, mut incoming) = ws.split();
-    let (tx, mut rx) = mpsc::channel(MEDIA_QUEUE);
-    if let Err(code) = runtime.attach_media(&session_id, &principal, tx.clone()) {
+    let (tx, mut rx) = mpsc::channel::<Vec<u8>>(MEDIA_QUEUE);
+    let (cancel_tx, mut cancel_rx) = watch::channel(false);
+    let media_id = match runtime.attach_media(&session_id, &principal, leaf.clone(), tx, cancel_tx)
+    {
+        Ok(media_id) => media_id,
+        Err(code) => {
+            let _ = code;
+            let _ = sink.send(Message::Close(None)).await;
+            return;
+        }
+    };
+    if *cancel_rx.borrow() {
+        runtime.detach_media(&session_id, &principal, &media_id);
         let _ = sink.send(Message::Close(None)).await;
-        let _ = code;
         return;
     }
     let mut security_rx = runtime.security_tx.subscribe();
@@ -885,19 +980,22 @@ async fn handle_media(
                     break;
                 }
             }
+            // A dedicated watch signal beats a full data queue; it is never
+            // dropped merely because backpressure triggered the stop.
+            _ = cancel_rx.changed() => break,
             command = rx.recv() => {
                 match command {
-                    Some(MediaCommand::Data(data)) => {
+                    Some(data) => {
                         if !send_binary(&mut sink, data).await { break; }
                     }
-                    Some(MediaCommand::Stop) | None => break,
+                    None => break,
                 }
             }
             incoming_message = incoming.next() => {
                 let Some(Ok(message)) = incoming_message else { break; };
                 match message {
                     Message::Binary(data) => {
-                        if runtime.relay(&session_id, &principal, data.to_vec()).is_err() {
+                        if runtime.relay(&session_id, &principal, &media_id, data.to_vec()).is_err() {
                             break;
                         }
                     }
@@ -912,9 +1010,8 @@ async fn handle_media(
             }
         }
     }
-    runtime.detach_media(&session_id, &principal);
+    runtime.detach_media(&session_id, &principal, &media_id);
     let _ = time::timeout(SEND_TIMEOUT / 4, sink.close()).await;
-    let _ = tx;
 }
 
 async fn handle_connection(stream: TcpStream, runtime: Runtime) {
@@ -1151,4 +1248,74 @@ pub async fn run(config_path: PathBuf, runtime_dir: PathBuf) -> Results<()> {
     let _ = fs::remove_file(&health_path);
     let _ = fs::remove_dir(&runtime_dir);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn stop_cancellation_survives_a_full_media_data_queue() {
+        let temp = tempfile::tempdir().unwrap();
+        let logger = Logger::open(temp.path()).unwrap();
+        let (tx, mut rx) = mpsc::channel(1);
+        tx.try_send(vec![7u8]).unwrap();
+        let (cancel_tx, mut cancel_rx) = watch::channel(false);
+        let principal = Principal {
+            id: "client-sim-01".into(),
+            role: Role::Client,
+        };
+        let mut state = State::default();
+        state.sessions.insert(
+            "session".into(),
+            Session {
+                id: "session".into(),
+                client_id: principal.id.clone(),
+                device_id: "device-sim-01".into(),
+                deadline: Instant::now() + Duration::from_secs(120),
+                client_media: Some(MediaBinding {
+                    media_id: "media".into(),
+                    principal,
+                    leaf: Arc::new(vec![1, 2, 3]),
+                    tx,
+                    cancel: cancel_tx,
+                }),
+                device_media: None,
+            },
+        );
+        assert!(state.stop_session("session", StopReason::Overflow, &logger));
+        assert!(*cancel_rx.borrow());
+        // Both the dedicated cancellation and sender closure are observable
+        // even though the bounded data queue is full and still holds one item.
+        assert!(cancel_rx.changed().await.is_ok());
+        assert_eq!(rx.try_recv().unwrap(), vec![7u8]);
+        assert!(matches!(
+            rx.try_recv(),
+            Err(mpsc::error::TryRecvError::Disconnected)
+        ));
+    }
+
+    #[test]
+    fn control_state_operations_require_the_registered_connection_id() {
+        let principal = Principal {
+            id: "client-sim-01".into(),
+            role: Role::Client,
+        };
+        let (tx, _rx) = mpsc::channel(1);
+        let mut state = State::default();
+        state.peers.insert(
+            principal.id.clone(),
+            Peer {
+                connection_id: "current-connection".into(),
+                principal: principal.clone(),
+                leaf: Arc::new(vec![4, 5, 6]),
+                tx,
+            },
+        );
+        assert!(state.control_matches(&principal, "current-connection"));
+        // A revoked handler or a second handler retaining the same principal
+        // cannot act on the state slot of the current connection.
+        assert!(!state.control_matches(&principal, "stale-connection"));
+        assert!(!state.control_matches(&principal, ""));
+    }
 }

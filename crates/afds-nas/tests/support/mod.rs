@@ -314,6 +314,28 @@ pub async fn send_raw(ws: &mut Ws, text: &str) -> TRes<()> {
         .map_err(string)
 }
 
+pub async fn send_binary(ws: &mut Ws, data: &[u8]) -> TRes<()> {
+    ws.send(Message::Binary(data.to_vec().into()))
+        .await
+        .map_err(string)
+}
+
+pub async fn recv_binary(ws: &mut Ws) -> TRes<Vec<u8>> {
+    loop {
+        let next = timeout(Duration::from_secs(3), ws.next())
+            .await
+            .map_err(|_| "timed out waiting for binary message".to_owned())?
+            .ok_or_else(|| "websocket ended".to_owned())?
+            .map_err(string)?;
+        match next {
+            Message::Binary(data) => return Ok(data.to_vec()),
+            Message::Ping(_) | Message::Pong(_) => continue,
+            Message::Close(frame) => return Err(format!("websocket closed: {frame:?}")),
+            other => return Err(format!("unexpected websocket message: {other:?}")),
+        }
+    }
+}
+
 pub async fn recv(ws: &mut Ws) -> TRes<ServerMessage> {
     loop {
         let next = timeout(Duration::from_secs(3), ws.next())

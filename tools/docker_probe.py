@@ -159,10 +159,22 @@ def require(condition, description):
         raise RuntimeError(description)
 
 
+# A rejection must be an actual TLS/HTTP/transport failure. In particular,
+# TimeoutError/socket.timeout is an OSError subclass and must never count as
+# a closed connection: a hung or still-open socket is a test failure.
+REJECTION_ERRORS = (
+    ssl.SSLError,
+    EOFError,
+    ConnectionResetError,
+    BrokenPipeError,
+    ConnectionAbortedError,
+)
+
+
 def reject_connection(port, pki, cert_name=None, tls12_only=False):
     try:
         probe = WebSocketProbe(port, pki, "/v1/control", cert_name)
-    except (OSError, ssl.SSLError, EOFError, RuntimeError):
+    except REJECTION_ERRORS:
         return
     probe.close()
     raise RuntimeError("an invalid identity was accepted")
@@ -181,7 +193,7 @@ def expect_closed(ws):
     try:
         message = ws.recv()
         raise RuntimeError(f"expected close, got {type(message).__name__}")
-    except (EOFError, OSError, ssl.SSLError):
+    except REJECTION_ERRORS:
         return
 
 
@@ -191,7 +203,7 @@ def probe(port, pki):
     reject_connection(port, pki)
     try:
         probe12 = SocketProbe(port, pki, "client-primary", tls12_only=True)
-    except (OSError, ssl.SSLError):
+    except REJECTION_ERRORS:
         pass
     else:
         probe12.sock.close()
