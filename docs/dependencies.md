@@ -1,5 +1,13 @@
 # 依赖登记
 
+## P1-E1 新增（2026-12-23）
+
+新增 `sdk/python/afds_sdk` 0.1.0-dev（源码目录导入，暂不发 wheel/pyproject）和 `tests/e1_simulation.py`、`tests/e1_expiry.py`。SDK 运行时只使用 Python 3.13.13 标准库：TLS 由标准库 `ssl` 的 OpenSSL 3.0.19 提供，TCP/Unix 基础由 `socket`，WebSocket 握手/帧使用 `hashlib/base64/struct`，随机掩码和请求 ID 用 `os.urandom/secrets`，JSON 用 `json`。没有新增第三方 pip 包、Rust crate、JS 包或 MCP；`Cargo.lock` 不变。P1-E1 脚本只调用本地合成 NAS 回环，不连接真实设备/NAS，不导入系统外模块（以 `python -I` 路径验证）。
+
+SDK 内的 WebSocket 客户端是面向 v1 使用的 RFC 6455 子集：强制 CA/主机名校验、TLS 1.3 mTLS、客户端掩码帧、文本/二进制/分片/控制帧与关闭；不使用压缩扩展或自研密码算法。SHA-1 仅用于 RFC 6455 的 `Sec-WebSocket-Accept` 握手校验，不承担安全认证；认证与机密性全部由 OpenSSL TLS 1.3 完成。没有导入 `websockets`/`requests`/`cryptography` 等外部包，也没有把 `tools/docker_probe.py` 当 SDK。
+
+P1-E1 验收脚本的合成设备用 SDK 同一份 `_ws` 传输实现和一个独立线程，仅作本地模拟所有者批准；它不是可信手机端实现。P1-E1 不修改 NAS 二进制、镜像或 Cargo.lock；被测服务仍是 P1-D 的 `afds-nas` 0.4.0-dev 镜像摘要 `sha256:a6f468…38d1d`（见 [P1-D 记录](acceptance/P1-D.md)）。Python/OpenSSL 仅为本机开发和运行时依赖，发行打包与许可归集仍到 P1-G。
+
 ## P1-D 新增（2026-12-23）
 
 新增本地 `afds-protocol` 0.4.0-dev、`afds-nas` 0.4.0-dev 与仅开发用的 `afds-synthetic-pki` 0.4.0-dev；原 `afds-core`、`afds-agent`、`afds-probe` 随工作区升至 0.4.0-dev，Android 能力未增加。没有引入 Axum（按需改用 tokio-tungstenite 的直接握手以缩小依赖面）或任何 Python SDK/MCP 运行包。完整版本锁定在 [Cargo.lock](../Cargo.lock)，登记时 SHA-256 为 `fba27f8e97a031e197cef3a98c3b75beeb4e4351037ffd00f8d504a45b269a8e`。生产构建使用 Rust 1.97.1、`--locked`，Docker 内不启用 `tls12` 特性；测试专用 dev-dependency 才启用 rustls `tls12`，用于确认服务端拒绝 1.2。

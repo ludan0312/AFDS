@@ -4,6 +4,8 @@
 
 实现位于 [afds-nas](../crates/afds-nas)、契约位于 [afds-protocol](../crates/afds-protocol)，线协议见 [P1-D v1 协议](protocol-v1.md)，实测见 [P1-D 验收记录](acceptance/P1-D.md)。
 
+P1-E1 新增同目录的 Python SDK（[用法与边界](../sdk/python/README.md)），仅用标准库实现 v1 客户端，并只对 `synthetic.relay` 做本地模拟批准、重连与重放闭环；它没有改变 NAS 镜像或协议，也不提供真实采集/输入。P1-E1 结果见 [验收记录](acceptance/P1-E1.md)。
+
 ## 构建
 
 Dockerfile 为两阶段构建：Rust 1.97.1 bookworm 仅用于编译，运行镜像基于 Debian bookworm-slim，以 UID/GID 65532 运行，仅包含 `afds-nas` 可执行文件与运行时库。两个上游镜像均按已核验的索引摘要固定。最终镜像不包含源码、编译器、测试工具或任何证书/私钥。
