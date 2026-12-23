@@ -183,9 +183,63 @@ function blockSave(){
 }
 el("blocklist-refresh").onclick=blockGet;
 el("blocklist-save").onclick=blockSave;
+let privacyBusy=false, privacySeq=0;
+function privacyGet(){
+  if(privacyBusy||document.hidden)return;
+  privacyBusy=true;
+  const n=++privacySeq,key="afds_privacy_"+n;
+  const finish=(rc,out)=>{
+    delete window[key];clearTimeout(timer);
+    if(n!==privacySeq)return;
+    privacyBusy=false;
+    if(rc!==0){el("privacy-status").textContent="读取失败";return;}
+    try{
+      const p=JSON.parse(String(out).trim()||"{}");
+      if(!p||!Array.isArray(p.private_packages)||typeof p.allow_text_input!=="boolean")throw Error();
+      el("privacy-input").value=p.private_packages.join("\n");
+      el("privacy-text").checked=p.allow_text_input;
+      el("privacy-status").textContent="已加载隐私配置";
+    }catch{el("privacy-status").textContent="隐私配置格式错误";}
+  };
+  const timer=setTimeout(()=>finish(1,""),3000);
+  window[key]=(rc,out)=>finish(rc,out);
+  try{window.ksu.exec(agent+"privacy-get","{}",key);}
+  catch{finish(1,"");}
+}
+function privacySave(){
+  if(privacyBusy){el("privacy-status").textContent="正在处理，请稍候";return;}
+  const values=el("privacy-input").value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+  const list=[...new Set(values)];
+  if(list.length>64||list.some(p=>p.length>240||!/^[A-Za-z0-9_][A-Za-z0-9._]*$/.test(p))){
+    el("privacy-status").textContent="包名格式错误或超过 64 个";return;
+  }
+  const payload={private_packages:list,allow_text_input:!!el("privacy-text").checked};
+  let encoded; try{encoded=btoa(JSON.stringify(payload));}catch{el("privacy-status").textContent="无法编码隐私配置";return;}
+  privacyBusy=true;
+  const n=++privacySeq,key="afds_privacy_"+n;
+  const finish=(rc,out)=>{
+    delete window[key];clearTimeout(timer);
+    if(n!==privacySeq)return;
+    privacyBusy=false;
+    if(rc!==0){el("privacy-status").textContent="保存失败（配置、权限或格式不符）";return;}
+    try{
+      const p=JSON.parse(String(out).trim()||"{}");
+      if(!p||!Array.isArray(p.private_packages)||typeof p.allow_text_input!=="boolean")throw Error();
+      el("privacy-input").value=p.private_packages.join("\n"); el("privacy-text").checked=p.allow_text_input;
+      el("privacy-status").textContent="已保存隐私配置 · 对下一次截图/帧/文本立即生效";
+    }catch{el("privacy-status").textContent="已请求保存";}
+  };
+  const timer=setTimeout(()=>finish(1,""),4000);
+  window[key]=(rc,out)=>finish(rc,out);
+  try{window.ksu.exec(agent+"privacy-set '"+encoded+"'","{}",key);}
+  catch{finish(1,"");}
+}
+el("privacy-refresh").onclick=privacyGet;
+el("privacy-save").onclick=privacySave;
 document.addEventListener("visibilitychange",()=>send(document.hidden?"stop":"visible"));
 window.addEventListener("pagehide",()=>send("stop"));
 setInterval(()=>{if(!document.hidden)send("visible");},1000);
 setInterval(netPoll,1000);
 if(!document.hidden)send("visible");
 if(!document.hidden)blockGet();
+if(!document.hidden)privacyGet();

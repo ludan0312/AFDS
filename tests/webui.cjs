@@ -17,6 +17,11 @@ reply("visible","idle");
   assert.ok(cmd.endsWith("afds-agent blocklist-get"));
   window[key](0,"[]\n");
 }
+{
+  const [cmd,key]=calls.shift();
+  assert.ok(cmd.endsWith("afds-agent privacy-get"));
+  window[key](0,'{"private_packages":[],"allow_text_input":true}\n');
+}
 assert.equal(elements.request.hidden,false);
 elements.request.onclick(); reply("request","pending");
 assert.equal(elements.approve.hidden,false);

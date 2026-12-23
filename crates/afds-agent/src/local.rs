@@ -319,6 +319,17 @@ pub fn run() -> io::Result<&'static str> {
             );
             return Ok("");
         }
+        if args.len() == 2 && args[1] == "privacy-get" {
+            println!("{}", crate::network::privacy_get_json(&network_dir)?);
+            return Ok("");
+        }
+        if args.len() == 3 && args[1] == "privacy-set" {
+            println!(
+                "{}",
+                crate::network::privacy_set_json(&network_dir, &args[2])?
+            );
+            return Ok("");
+        }
     }
     check(args.len() == 2)?;
     let cmd = args[1].as_str();

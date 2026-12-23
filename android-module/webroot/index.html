@@ -35,6 +35,15 @@
 <button id="blocklist-save">保存黑名单</button>
 <p id="blocklist-status" role="status">尚未读取</p>
 </section>
+<section id="privacy">
+<h3>隐私配置</h3>
+<p>当下列包在前台时拒绝真实截图和视频帧流；文本输入关闭后，真实会话的 text 命令返回 forbidden。每行一个包名。</p>
+<textarea id="privacy-input" rows="3" spellcheck="false" autocomplete="off" placeholder="com.example.banking"></textarea>
+<label><input type="checkbox" id="privacy-text" checked> 允许真实会话文本输入 text（不含密码框识别）</label>
+<button id="privacy-refresh">刷新隐私配置</button>
+<button id="privacy-save">保存隐私配置</button>
+<p id="privacy-status" role="status">尚未读取</p>
+</section>
 </main>
 <div id="pad" hidden>
 <header>AFDS　 /　 仅限本页</header>

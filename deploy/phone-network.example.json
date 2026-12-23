@@ -11,6 +11,10 @@
   "auto_approve_synthetic": false,
   "heartbeat_interval_ms": 15000,
   "blocked_packages": [],
+  "privacy": {
+    "private_packages": [],
+    "allow_text_input": true
+  },
   "reconnect": {
     "enabled": false,
     "initial_delay_ms": 1000,

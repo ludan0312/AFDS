@@ -1204,5 +1204,19 @@ async fn page_blocklist_cli_is_validated_atomic_and_persistent() -> Res<()> {
     {
         return Err(format!("unexpected persisted blocklist: {saved}"));
     }
+    let privacy = base64::engine::general_purpose::STANDARD
+        .encode(br#"{"private_packages":["com.example.bank"],"allow_text_input":false}"#);
+    let stored = cli_args(root, &["privacy-set", &privacy])?;
+    if stored != r#"{"private_packages":["com.example.bank"],"allow_text_input":false}"# {
+        return Err(format!("unexpected stored privacy: {stored}"));
+    }
+    if cli_args(root, &["privacy-get"])? != stored {
+        return Err("privacy settings were not persisted".into());
+    }
+    let invalid = base64::engine::general_purpose::STANDARD
+        .encode(br#"{"private_packages":[],"allow_text_input":true,"extra":1}"#);
+    if cli_args(root, &["privacy-set", &invalid]).is_ok() {
+        return Err("unknown privacy field was accepted".into());
+    }
     Ok(())
 }

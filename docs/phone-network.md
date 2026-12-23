@@ -18,6 +18,8 @@
 | `auto_approve_synthetic` | `false` | `true`：仅对收到且 scope 精确为 `synthetic.relay` 的合法请求自动发批准，无需逐次点击；`false`：待批准必须本人在 WebUI 二次确认。与自动连接可独立配置 |
 | `heartbeat_interval_ms` | `15000` | 控制连接 WebSocket Ping 间隔，100..300000 ms；下一周期前没收到 Pong 视为断线（所以最坏约两倍间隔检测到） |
 | `blocked_packages` | `[]` | `ui.action` 的 `launch` 应用包名**黑名单**，最多 64 个；不在表中的合法包名允许打开。可在 AFDS WebUI“应用黑名单”中逐行手动编辑并保存（原子重写 root-owned `0600` 配置，对新 `launch` 立即生效）。个人配置不入仓库。 |
+| `privacy.private_packages` | `[]` | 屏幕隐私包名名单（最多 64 个）。前台包在该名单时 `snapshot`/`capture.stream` 返回 `privacy_blocked` 而不读取画面；若名单非空且无法确定前台包，返回 `privacy_unavailable`（失败关闭）。可在 WebUI“隐私配置”逐行编辑。它不阻止已获取历史数据或输入，不是密码框识别。 |
+| `privacy.allow_text_input` | `true` | 是否允许真实 `ui.action` 的 `text` 命令；`false` 时返回 `forbidden`。WebUI“隐私配置”复选框手动设置，对下一次 text 立即生效。 |
 | `reconnect.enabled` | `false` | 非主动断开后是否按策略重连 |
 | `reconnect.initial_delay_ms` | `1000` | 首次重连延迟，50..300000 ms；之后指数加倍 |
 | `reconnect.max_delay_ms` | `30000` | 重连延迟上限，必须 ≥ initial 且 ≤300000 ms |

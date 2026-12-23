@@ -239,6 +239,24 @@ struct Config {
     reconnect: ReconnectConfig,
     #[serde(default)]
     blocked_packages: Vec<String>,
+    #[serde(default)]
+    privacy: PrivacyConfig,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, default)]
+struct PrivacyConfig {
+    private_packages: Vec<String>,
+    allow_text_input: bool,
+}
+
+impl Default for PrivacyConfig {
+    fn default() -> Self {
+        Self {
+            private_packages: Vec::new(),
+            allow_text_input: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -332,6 +350,7 @@ fn load_config(network_dir: &Path) -> Result<Config> {
         || config.reconnect.max_delay_ms > 300_000
         || config.reconnect.max_attempts > 10_000
         || !valid_blocklist(&config.blocked_packages)
+        || !valid_blocklist(&config.privacy.private_packages)
     {
         return Err(io::Error::from(io::ErrorKind::InvalidData).into());
     }
@@ -410,6 +429,101 @@ pub fn blocklist_set_json(network_dir: &Path, encoded: &str) -> io::Result<Strin
     load_config(network_dir).map_err(|error| io::Error::other(error.to_string()))?;
     serde_json::to_string(&config.blocked_packages)
         .map_err(|error| io::Error::other(error.to_string()))
+}
+
+pub fn privacy_get_json(network_dir: &Path) -> io::Result<String> {
+    let config = load_config(network_dir).map_err(|error| io::Error::other(error.to_string()))?;
+    serde_json::to_string(&config.privacy).map_err(|error| io::Error::other(error.to_string()))
+}
+
+/// Page-managed privacy settings. Only these two fields are editable from the
+/// phone UI; unknown JSON fields are rejected before rewriting config.json.
+pub fn privacy_set_json(network_dir: &Path, encoded: &str) -> io::Result<String> {
+    if encoded.len() > 64 * 1024 {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    let mut privacy: PrivacyConfig =
+        serde_json::from_slice(&bytes).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    privacy.private_packages.sort();
+    privacy.private_packages.dedup();
+    if !valid_blocklist(&privacy.private_packages) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let mut config =
+        load_config(network_dir).map_err(|error| io::Error::other(error.to_string()))?;
+    config.privacy = privacy;
+    let data =
+        serde_json::to_vec_pretty(&config).map_err(|error| io::Error::other(error.to_string()))?;
+    let path = network_dir.join("config.json");
+    let temp = network_dir.join("config.json.privacy.tmp");
+    match fs::remove_file(&temp) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&temp)?;
+    file.write_all(&data)?;
+    file.write_all(b"\n")?;
+    file.sync_all()?;
+    drop(file);
+    fs::set_permissions(&temp, fs::Permissions::from_mode(0o600))?;
+    verify_private_file(&temp)?;
+    fs::rename(&temp, &path)?;
+    load_config(network_dir).map_err(|error| io::Error::other(error.to_string()))?;
+    serde_json::to_string(&config.privacy).map_err(|error| io::Error::other(error.to_string()))
+}
+
+/// Foreground package comes only from the system window dump. If a privacy
+/// list is configured and the foreground cannot be determined we fail closed.
+fn foreground_package() -> Option<String> {
+    let args = vec!["-t".into(), "1".into(), "window".into(), "displays".into()];
+    let output = run_android("dumpsys", &args, true).ok()?;
+    let text = String::from_utf8_lossy(&output);
+    for line in text.lines() {
+        let Some(rest) = line.trim().strip_prefix("mCurrentFocus=Window{") else {
+            continue;
+        };
+        let inside = rest.split('}').next()?;
+        for token in inside.split_whitespace() {
+            let Some((package, _)) = token.split_once('/') else {
+                continue;
+            };
+            if valid_package(package) {
+                return Some(package.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn capture_privacy_error(network_dir: &Path) -> Option<&'static str> {
+    let config = match load_config(network_dir) {
+        Ok(config) => config,
+        Err(_) => return Some("privacy_unavailable"),
+    };
+    if config.privacy.private_packages.is_empty() {
+        return None;
+    }
+    match foreground_package() {
+        Some(package) if config.privacy.private_packages.contains(&package) => {
+            Some("privacy_blocked")
+        }
+        Some(_) => None,
+        None => Some("privacy_unavailable"),
+    }
+}
+
+fn text_privacy_allowed(network_dir: &Path) -> bool {
+    load_config(network_dir)
+        .map(|config| config.privacy.allow_text_input)
+        .unwrap_or(false)
 }
 
 /// Relative asset paths must be a single file name inside the root-owned
@@ -739,6 +853,14 @@ async fn real_media(
                             failed = true;
                             break;
                         }
+                        if let Some(error) = capture_privacy_error(&network_dir) {
+                            let response = serde_json::json!({"id": id, "ok": false, "error": error});
+                            let _ = sink
+                                .send(Message::Binary(response.to_string().into_bytes().into()))
+                                .await;
+                            failed = true;
+                            break;
+                        }
                         let image = match tokio::task::spawn_blocking(|| {
                             run_android("screencap", &["-p".into()], true)
                         })
@@ -797,11 +919,11 @@ async fn real_media(
                 let result: std::result::Result<Option<Vec<u8>>, &'static str> = match command {
                     RealCommand::Snapshot { .. } if !allow_snapshot => Err("forbidden"),
                     RealCommand::Snapshot { .. } => {
-                        match tokio::task::spawn_blocking(|| run_android("screencap", &["-p".into()], true)).await {
+                        if let Some(error) = capture_privacy_error(&network_dir) { Err(error) } else { match tokio::task::spawn_blocking(|| run_android("screencap", &["-p".into()], true)).await {
                             Ok(Ok(bytes)) if bytes.len() <= 16 * 1024 * 1024
                                 && bytes.starts_with(b"\x89PNG\r\n\x1a\n") => Ok(Some(bytes)),
                             _ => Err("capture_failed"),
-                        }
+                        } }
                     }
                     RealCommand::StreamStart { .. } => unreachable!(),
                     RealCommand::Tap { .. } if !allow_action => Err("forbidden"),
@@ -841,6 +963,9 @@ async fn real_media(
                         }
                     }
                     RealCommand::Text { .. } if !allow_action => Err("forbidden"),
+                    RealCommand::Text { .. } if !text_privacy_allowed(&network_dir) => {
+                        Err("forbidden")
+                    }
                     RealCommand::Text { text, .. }
                         if text.is_empty()
                             || text.len() > 2048

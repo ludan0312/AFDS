@@ -18,6 +18,11 @@ reply(0,"idle"); // initial local visible heartbeat
   assert.ok(cmd.endsWith("afds-agent blocklist-get"));
   window[key](0,"[]\n");
 }
+{
+  const [cmd,key]=calls.shift();
+  assert.ok(cmd.endsWith("afds-agent privacy-get"));
+  window[key](0,'{"private_packages":[],"allow_text_input":true}\n');
+}
 assert.equal(elements["net-status"].textContent,"NAS 未连接");
 assert.equal(elements["net-connect"].hidden,false);
 elements["net-connect"].onclick();
@@ -99,4 +104,14 @@ assert.equal(elements["blocklist-input"].value,"com.example.blocked\ncom.tencent
 elements["blocklist-input"].value="bad name";
 elements["blocklist-save"].onclick();
 assert.match(elements["blocklist-status"].textContent,/格式错误/);
+// Privacy settings are also page-editable and sent as validated JSON base64.
+elements["privacy-input"].value="com.example.bank\ncom.example.bank\n";
+elements["privacy-text"].checked=false;
+elements["privacy-save"].onclick();
+let privacySave=calls.shift();
+assert.ok(privacySave[0].includes("afds-agent privacy-set '"));
+assert.deepEqual(JSON.parse(Buffer.from(privacySave[0].split("'")[1],"base64").toString()),{private_packages:["com.example.bank"],allow_text_input:false});
+window[privacySave[1]](0,'{"private_packages":["com.example.bank"],"allow_text_input":false}\n');
+assert.match(elements["privacy-status"].textContent,/已保存隐私配置/);
+assert.equal(elements["privacy-text"].checked,false);
 console.log("Network UI two-step approval/deny/stop mock PASS");
