@@ -1,6 +1,6 @@
 # AFDS 工程交接给 DeepSeek（大肥鱼）
 
-> **后续状态说明：** 本文件是接收时的 P1-C 交接快照（基准 `b24a314`）。所有者批准后，接收方已完成 P1-C 提示文案修正、P1-D 本机合成底座（已确认）和 P1-E1 本地合成 Python SDK 闭环（已确认）；当前入口见 [README](README.md)、[P1-D 本地底座](docs/nas.md)、[P1-D 验收记录](docs/acceptance/P1-D.md) 和 [P1-E1 验收记录](docs/acceptance/P1-E1.md)。所有者另授权把镜像归档上传到其 Unraid 的 `/mnt/user/appdata/AFDS`；该实际文件传输不等于 E2 联调/运行验收。下文“尚无 Dockerfile/NAS 服务”“未获批进入 P1-D”等描述保留为交接当时事实，不再是当前状态；真实设备接入仍待后续确认。
+> **后续状态说明：** 本文件是接收时的 P1-C 交接快照（基准 `b24a314`）。所有者批准后，接收方已完成 P1-C 提示文案修正、P1-D 本机合成底座（已确认）、P1-E1 本地合成 Python SDK 闭环（已确认），并按后续授权把 P1-D 镜像部署到所有者的 Unraid、配置真实私有 CA/`phone-main` 证书和主机入口。P1-E2a 已把 Android 模块升到 0.5.0-dev（versionCode 7）：手机主动经 mTLS/TLS 1.3 WSS 连接 NAS，只做 `synthetic.relay` 合成回显。默认配置手动连接并逐次批准；**所有者最终明确要求部署启用自动模式：开机自动连接、自动批准合成回显，本人手动停止立即停网且不自动重连**。服务器地址/端口/SNI、CA/证书/私钥路径、WSS 心跳、重连策略全部在 `docs/phone-network.md` 描述的私有配置中，不在仓库写个人值。真机自验完成、验收记录见 [P1-E2a](docs/acceptance/P1-E2a.md)（待所有者最终确认）。当前入口见 [README](README.md)、[P1-D 本地底座](docs/nas.md)、[P1-D 验收记录](docs/acceptance/P1-D.md)、[P1-E1 验收记录](docs/acceptance/P1-E1.md)、[P1-E2a 记录](docs/acceptance/P1-E2a.md) 和 [手机网络配置](docs/phone-network.md)。已部署 NAS 镜像仍为 0.4.0-dev，工作区 crates 为 0.5.0-dev；真实采集/输入、MCP、真实 AI 远程操作、P1-F/G 公网安全验收仍未完成。下文“尚无 Dockerfile/NAS 服务”“未获批进入 P1-D”等描述保留为交接当时事实，不再是当前状态。
 
 2026-12-23 · Autopilot Flight Director System · 0.3.0-dev · P1-C 完成后交接
 

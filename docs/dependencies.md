@@ -1,5 +1,11 @@
 # 依赖登记
 
+## P1-E2a 新增（2026-12-23）
+
+Android 模块 `afds-agent` 升到 0.5.0-dev（versionCode 7）并新增可选 Cargo 特性 `network`，只在 Android 生产构建启用；它复用 P1-D 已锁定的 `afds-protocol`、`serde`、`serde_json`、`tokio`、`tokio-rustls`、`rustls`(ring)、`tokio-tungstenite`、`futures-util`，没有新增或升级任何外部 crate 版本。`Cargo.lock` 因本地包版本升到 0.5.0-dev 及 `afds-agent` 普通/开发依赖列表更新而改变（SHA-256 `e73215f779db4e89cab7d53b5158855afc2e303c8d70440bb3dc9df0c8dde853`），并非新增第三方版本；测试开发依赖 `afds-nas`、`afds-synthetic-pki`、`tempfile`、`libc`、`tokio` 的额外特性只是复用锁定包。全工作区 `cargo fmt`/Clippy/测试通过。2026-12-23 在固定 Linux 工具链用 cargo-audit 0.23.0 重新扫描：加载 1689 条公告、120 个锁定依赖，退出 0、零漏洞/零警告；这只是当前 RustSec 快照，不代替 P1-G 归集。Linux 下 `cargo test -p afds-agent --features network` 另通过 6 项单元测试与 5 项真实进程内 NAS 集成测试（TLS 负向、批准/拒绝/停止、心跳、真实 45 秒过期、自动模式、真实断线重连）；这些属于开发者回归，`tools/verify.py` 和 `tools/module.py` 尚未自动运行该 Linux 特性套件，验收时用固定 Rust 容器手工执行。
+
+Android 构建用 NDK r27c clang/llvm-ar 交叉编译 `ring`，`llvm-readelf` 确认最终二进制静态链接 Rust/TLS 代码、只动态依赖系统 `libc.so`、`libdl.so`，不打包额外共享库。`x86_64-unknown-linux-musl` 的 P1-A/B/C 模拟与默认 host 构建不启用 `network`，不引入 TLS/WSS 依赖。真机 `phone-main` 私有配置、CA、证书、私钥只在 `/data/adb/afds/network`（或配置指定的 root:root 0600 普通文件），不进 ZIP 或仓库。发布包 `dist/AFDS-0.5.0-dev-arm64.zip`（1,408,883 字节，SHA-256 `335a37f5…b3e672a40`）；`bin/afds-agent` 3,682,136 字节，SHA-256 `74bb30c7…c4cc8118c`。许可证归集与发布签名仍留 P1-G。
+
 ## P1-E1 新增（2026-12-23）
 
 新增 `sdk/python/afds_sdk` 0.1.0-dev（源码目录导入，暂不发 wheel/pyproject）和 `tests/e1_simulation.py`、`tests/e1_expiry.py`。SDK 运行时只使用 Python 3.13.13 标准库：TLS 由标准库 `ssl` 的 OpenSSL 3.0.19 提供，TCP/Unix 基础由 `socket`，WebSocket 握手/帧使用 `hashlib/base64/struct`，随机掩码和请求 ID 用 `os.urandom/secrets`，JSON 用 `json`。没有新增第三方 pip 包、Rust crate、JS 包或 MCP；`Cargo.lock` 不变。P1-E1 脚本只调用本地合成 NAS 回环，不连接真实设备/NAS，不导入系统外模块（以 `python -I` 路径验证）。

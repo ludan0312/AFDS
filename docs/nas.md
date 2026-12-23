@@ -6,6 +6,8 @@
 
 P1-E1 新增同目录的 Python SDK（[用法与边界](../sdk/python/README.md)），仅用标准库实现 v1 客户端，并只对 `synthetic.relay` 做本地模拟批准、重连与重放闭环；它没有改变 NAS 镜像或协议，也不提供真实采集/输入。P1-E1 结果见 [验收记录](acceptance/P1-E1.md)。
 
+> **后续实机状态（2026-12-23，P1-E2a）。** 所有者已授权把 P1-D 镜像部署到自有 Unraid，并自行做了公网入口转发；手机端 0.5.0-dev 以 `phone-main` 私有 mTLS 身份连接，只做 `synthetic.relay` 回显。默认手机配置仍是手动连接并逐次批准；**所有者最终明确要求部署启用自动模式：开机自动连接、自动批准合成回显，直到本人手动停止**（仅合成，不涉及真实采集/输入）。**已部署的 NAS 二进制仍是上述 P1-D 0.4.0-dev 归档（二进制 SHA-256 `76f936…206a`），没有因 P1-E2a 重建。** 当前源码工作区已升到 0.5.0-dev，并修改了共享协议库的 `session.denied` 判别；这不改变已部署服务端的线协议，只是手机 Rust 客户端现在能正确区分 `session.expired`。下面“仅回环、未接真实手机/Unraid、未公网”等描述保留为 P1-D 验收当时边界；实际部署、接入与自验见 [P1-E2a 记录](acceptance/P1-E2a.md)。公网暴露由所有者操作，不属于 P1-F/G 安全验收。
+
 ## 构建
 
 Dockerfile 为两阶段构建：Rust 1.97.1 bookworm 仅用于编译，运行镜像基于 Debian bookworm-slim，以 UID/GID 65532 运行，仅包含 `afds-nas` 可执行文件与运行时库。两个上游镜像均按已核验的索引摘要固定。最终镜像不包含源码、编译器、测试工具或任何证书/私钥。
@@ -26,6 +28,8 @@ docker load --input dist/AFDS-P1-D-docker-0.4.0-dev.tar
 ```
 
 [Dockerfile](../Dockerfile) 固定 `SOURCE_DATE_EPOCH=1797552000`；`rewrite-timestamp` 把导出层文件时间规范化。相同 amd64 工具链、相同上下文与标签的两次干净导出应得到相同 tar SHA-256，结果见验收记录。该结论不推广到不同 BuildKit 版本或架构。没有推送任何镜像。
+
+上述摘要对应 P1-D 历史提交 `2033efc` 的源码与归档；当前 HEAD 已把工作区版本升到 0.5.0-dev，因此从当前源码重建得到的是不同的 0.5.0-dev 二进制，未替换所有者 Unraid 上运行的 0.4.0-dev 镜像。Unraid Docker 不接受 buildx 的 OCI 布局 tar（`docker load` 要 `manifest.json`）；实际交付使用 Docker Desktop 对同一已加载镜像执行 `docker save` 的标准 Docker 归档，上传后验证 SHA-256 为 `9f849d14…1414d3`，在 Unraid 加载后二进制 SHA-256 仍与 `76f936…206a` 一致。
 
 ## 本地运行与安全约束
 
@@ -112,7 +116,6 @@ cargo run --locked -p afds-synthetic-pki -- "$env:TEMP\afds-p1d-docker-stage\pki
 
 ## 当前未覆盖
 
-- `afds-agent` 仍是没有网络实现的 Android P1-C 能力；手机和真实 NAS 抓包/联调延期。
-- 没有 Python SDK、MCP、真实截屏/视频流/UI 控制的网络实现；`capture.*`、`ui.action` 在 v1 解码即被拒绝。
-- 没有公网、跨主机、NAT、丢包/高延迟、长期负载、UNRAID 或 arm64 Docker 验证。合成测试仅证明本机底座和约定边界。
+- P1-D 本身没有网络手机实现；后续 P1-E2a 已在 Android 模块加入出站 mTLS/WSS 和 `synthetic.relay` 回显，但真实截屏/视频流/UI 控制仍未进入网络协议，`capture.*`、`ui.action` 在 v1 解码即被拒绝；MCP 未实现。
+- P1-D 没有公网/跨主机/Unraid 验证。后续所有者自建的 Unraid 部署、公网入口和真机 mTLS/批准/回显已另行记录在 P1-E2a；仍没有丢包/高延迟、长期负载、arm64 Docker、正式公网抗攻击或 P1-F/G 验收。
 - 当前加密提供者为 rustls 0.23.49 的 ring 0.17.14 后端；上游已标注 ring 后端不含后量子密钥交换。改用其他提供者需重新做依赖、构建与安全审查，不作为 P1-D 通过项。RustSec 扫描结果与依赖见 [登记表](dependencies.md)。
