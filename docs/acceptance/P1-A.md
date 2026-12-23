@@ -2,6 +2,10 @@
 
 受测实现 1927459ace9d3204505b70a3e8d2b6a9f733d448。**首次真机重启与空闲检查通过（1/3），P1-A 未收口。** 构建、测试和真机验收步骤见 [模块说明](../module.md)。
 
+## DEVICE · 第六轮本人启动空闲服务（部分验证）
+
+基线为 stopped，无进程及 Socket。所有者操作后反馈「空闲 · 未授权」。两次独立只读查询（设备 uptime 388.77 和 430.65 秒）均见同一 PID 21032、Socket 0600 root:root、status=idle，第二次核对命令行为 afds-agent serve。相隔 41.88 秒。连续监测脚本只返回初始基线，未返回变化或汇总，已关闭电脑端该次监测客户端。不能证明期间每个采样点均正常，未确定首次停止原因。没有发起授权或验证停止按钮，未变更设备配置。
+
 ## DEVICE · 第五轮管理器界面与停止验收（BLOCKED）
 
 预检时启动标识与第四轮一致，SELinux Enforcing，程序、action.sh 和 app.js 摘要与安装包一致。进程 PID 3194，Socket 为 root:root 0600，status 返回 idle。
