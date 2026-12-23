@@ -1,6 +1,6 @@
 # Autopilot Flight Director System (AFDS)
 
-0.4.0-dev · P1-D 本地底座（已确认）；Python SDK 0.1.0-dev · P1-E1 本地模拟（自审完成，待所有者确认）。
+0.4.0-dev · P1-D 本地底座（已确认）；Python SDK 0.1.0-dev · P1-E1 本地模拟（已确认）。
 
 **当前边界：** P1-D 在本机回环以合成身份验证了 Rust NAS 服务、TLS 1.3 mTLS、显式叶子证书允许列表、撤销/轮换、重启失效、有界合成媒体转发和非 Root 容器。P1-E1 只新增纯标准库 Python SDK 与本地合成设备闭环，仍只有 `synthetic.relay`。没有真实 NAS 部署、手机网络实现、真实远程采集/控制或 MCP。Android 模块仍只有已在 P1-C 验证的本地能力（当前源修订仅把待批准提示从错误的 120 秒改为 45 秒并在本机重建）。**尚不能把手机交给 AI 远程操作。**
 

@@ -1,6 +1,6 @@
 # AFDS 工程交接给 DeepSeek（大肥鱼）
 
-> **后续状态说明：** 本文件是接收时的 P1-C 交接快照（基准 `b24a314`）。所有者批准后，接收方已完成 P1-C 提示文案修正、P1-D 本机合成底座（已确认）和 P1-E1 本地合成 Python SDK 闭环（自审完成，待确认）；当前入口见 [README](README.md)、[P1-D 本地底座](docs/nas.md)、[P1-D 验收记录](docs/acceptance/P1-D.md) 和 [P1-E1 验收记录](docs/acceptance/P1-E1.md)。下文“尚无 Dockerfile/NAS 服务”“未获批进入 P1-D”等描述保留为交接当时事实，不再是当前状态；NAS 真实网络联调、真实设备接入仍延期。
+> **后续状态说明：** 本文件是接收时的 P1-C 交接快照（基准 `b24a314`）。所有者批准后，接收方已完成 P1-C 提示文案修正、P1-D 本机合成底座（已确认）和 P1-E1 本地合成 Python SDK 闭环（已确认）；当前入口见 [README](README.md)、[P1-D 本地底座](docs/nas.md)、[P1-D 验收记录](docs/acceptance/P1-D.md) 和 [P1-E1 验收记录](docs/acceptance/P1-E1.md)。所有者另授权把镜像归档上传到其 Unraid 的 `/mnt/user/appdata/AFDS`；该实际文件传输不等于 E2 联调/运行验收。下文“尚无 Dockerfile/NAS 服务”“未获批进入 P1-D”等描述保留为交接当时事实，不再是当前状态；真实设备接入仍待后续确认。
 
 2026-12-23 · Autopilot Flight Director System · 0.3.0-dev · P1-C 完成后交接
 
