@@ -1,4 +1,4 @@
-"""P1-C Windows build, static verification and reproducible ZIP."""
+"""AFDS Windows build, static verification and reproducible ZIP."""
 from pathlib import Path
 import hashlib
 import os
@@ -9,7 +9,12 @@ from verify import ROOT, TARGET, NDK, run, require
 MODULE = ROOT / "android-module"
 FILES = ("module.prop", "customize.sh", "service.sh", "action.sh", "uninstall.sh",
          "webroot/index.html", "webroot/app.js", "webroot/pad.js", "webroot/style.css")
-OUT = ROOT / "dist/AFDS-0.3.0-dev-arm64.zip"
+VERSION = next(
+    line.removeprefix("version=")
+    for line in (MODULE / "module.prop").read_text(encoding="utf-8").splitlines()
+    if line.startswith("version=")
+)
+OUT = ROOT / f"dist/AFDS-{VERSION}-arm64.zip"
 
 
 def archive(binary):

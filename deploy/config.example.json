@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "listen": "0.0.0.0:49157",
+  "server_certificate": "/etc/afds/pki/server.crt",
+  "server_private_key": "/etc/afds/pki/server.key",
+  "client_trust_anchors": "/etc/afds/pki/client-ca.pem",
+  "identity_policy": "/etc/afds/pki/policy.json",
+  "log_directory": "/var/log/afds"
+}

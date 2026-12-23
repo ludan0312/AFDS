@@ -1,5 +1,32 @@
 # 依赖登记
 
+## P1-D 新增（2026-12-23）
+
+新增本地 `afds-protocol` 0.4.0-dev、`afds-nas` 0.4.0-dev 与仅开发用的 `afds-synthetic-pki` 0.4.0-dev；原 `afds-core`、`afds-agent`、`afds-probe` 随工作区升至 0.4.0-dev，Android 能力未增加。没有引入 Axum（按需改用 tokio-tungstenite 的直接握手以缩小依赖面）或任何 Python SDK/MCP 运行包。完整版本锁定在 [Cargo.lock](../Cargo.lock)，登记时 SHA-256 为 `fba27f8e97a031e197cef3a98c3b75beeb4e4351037ffd00f8d504a45b269a8e`。生产构建使用 Rust 1.97.1、`--locked`，Docker 内不启用 `tls12` 特性；测试专用 dev-dependency 才启用 rustls `tls12`，用于确认服务端拒绝 1.2。
+
+直接运行依赖（Linux amd64 镜像解析结果）：
+
+| crate | 锁定版本 | 用途 | 上游声明许可（SPDX） |
+|---|---|---|---|
+| serde | 1.0.230 | 协议结构序列化 | MIT OR Apache-2.0 |
+| serde_json | 1.0.157 | 严格 JSON | MIT OR Apache-2.0 |
+| tokio | 1.55.0 | 异步运行时、信号、超时、有界队列 | MIT |
+| tokio-rustls | 0.26.6 | 异步 TLS 1.3 服务端 | MIT OR Apache-2.0 |
+| rustls | 0.23.49 | TLS 1.3、mTLS、webpki 验证 | Apache-2.0 OR ISC OR MIT |
+| tokio-tungstenite | 0.30.0 | RFC 6455 WebSocket 握手/帧 | MIT |
+| futures-util | 0.3.34 | Sink/Stream | MIT OR Apache-2.0 |
+| getrandom | 0.3.4 | 会话/批准标识 OS CSPRNG | MIT OR Apache-2.0 |
+| sha2 | 0.11.3 | 叶子证书 SHA-256 指纹 | MIT OR Apache-2.0 |
+| hex | 0.4.3 | 指纹和随机标识编码 | MIT OR Apache-2.0 |
+
+`afds-protocol` 仅依赖 serde/serde_json。`rustls` 的 ring 后端由 ring 0.17.14（Apache-2.0 AND ISC）提供；rustls-pki-types 1.16.0、rustls-webpki 0.103.17、zeroize 1.9.2 等为其传递依赖。按 `cargo tree -p afds-nas -e normal --locked --target x86_64-unknown-linux-gnu` 统计，Linux 运行依赖共 59 个外部 crate；许可证表达式分布为：41 个 `MIT OR Apache-2.0`、8 个 `MIT`、3 个 `Apache-2.0 OR MIT`、2 个 `ISC`，以及各 1 个 `(MIT OR Apache-2.0) AND Unicode-3.0`、`Apache-2.0 AND ISC`、`Apache-2.0 OR ISC OR MIT`、`BSD-3-Clause`、`Unlicense OR MIT`。未发现 GPL/AGPL 运行依赖；这是机读登记，不代替 P1-G 发布前对实际二进制/镜像的完整声明归集。
+
+开发/测试依赖包括 rcgen 0.14.12、x509-parser 0.18.1、time 0.3.55、tempfile 3.27.0、libc 0.2.192 等，均不进入最终运行镜像；合成 PKI 工具及探测脚本仅本地使用。构建/验证工具为 Rust 1.97.1、Docker Engine/Client 29.4.1、BuildKit v0.29.0、buildx v0.33.0-desktop.1、Python 3.13.13 标准库；运行基础镜像 `rust:1.97.1-bookworm` 与 `debian:bookworm-slim` 在 [Dockerfile](../Dockerfile) 中按已拉取核对的索引摘要固定。上游工具链与基础镜像许可沿用各自发行声明，未复制进仓库。
+
+**RustSec 审查与失败修正。** 2026-12-23 用 cargo-audit 0.23.0 对锁定文件扫描 1683 条公告、120 个锁定依赖：初查仅报 `rustls-pemfile 2.2.0` 已被标记 unmaintained（RUSTSEC-2025-0134，无修复版本）。未接受该告警：在构建窗口内移除了该直接依赖，改用已经在依赖图中的 `rustls-pki-types` 自带 PEM 解析；随后 `cargo audit --file Cargo.lock` 退出 0、零漏洞/零警告。本记录不等于持续安全保证，后续引入或升级依赖需重新扫描。
+
+**P1-D 加密边界提示。** rustls 0.23.48 起把 ring 后端标注为不含后量子密钥交换；当前选用 ring 是为复用已可移植构建的经典 TLS 1.3 提供者。未宣称 PQ、FIPS 或第三方密码学认证。更换为 aws-lc-rs/其他提供者、启用 TLS 1.2、恢复会话票据或引入密码库均需单独审查，未在 P1-D 中做。
+
 ## P1-C 新增
 
 三个本地包更新为 0.3.0-dev。无新增外部 crate、Python 包、JS 包或 FFI。复用本机版本的 /system/bin/input 和 /system/bin/dumpsys，逐项传递固定参数，不复制或分发系统程序。模拟输入接收器仅在非 Android 目标编译。构建与测试沿用原工具链。

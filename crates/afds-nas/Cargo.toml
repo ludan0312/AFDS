@@ -1,0 +1,28 @@
+[package]
+name = "afds-nas"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "afds-nas"
+path = "src/main.rs"
+
+[dependencies]
+afds-protocol = { path = "../afds-protocol" }
+futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
+getrandom = "0.3.4"
+hex = "0.4.3"
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "logging"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync", "signal"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "logging"] }
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+
+[dev-dependencies]
+afds-synthetic-pki = { path = "../../tools/afds-synthetic-pki" }
+libc = "0.2.192"
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+tempfile = "3.27.0"

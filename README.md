@@ -1,34 +1,47 @@
 # Autopilot Flight Director System (AFDS)
 
-0.3.0-dev · P1-C 在 AFDS 自有测试页验证了受限点击、滑动和左右导航。仅在用户明确批准后运行固定序列。未提供远程控制、网络服务、任意坐标或按键接口。采集与控制权限互斥。见 [受限操作说明](docs/control.md) 及 [P1-C 验收记录](docs/acceptance/P1-C.md)。
+0.4.0-dev · P1-D 本地底座开发版本。
 
-## Windows 本地复验
+**当前边界：** P1-D 只在本机回环以合成身份验证了 Rust NAS 服务、TLS 1.3 mTLS、显式叶子证书允许列表、撤销/轮换、重启失效、有界合成媒体转发和非 Root 容器。没有真实 NAS 部署、手机网络实现、真实远程采集/控制、Python SDK 或 MCP。Android 模块仍只有已在 P1-C 验证的本地能力（当前源修订仅把待批准提示从错误的 120 秒改为 45 秒并在本机重建）。**尚不能把手机交给 AI 远程操作。**
 
-需要 Git、Rust 1.97.1 MSVC 工具链（含链接器、rustfmt、Clippy）、Python 3.13 和 Android SDK。确认已有 SDK 许可及 ANDROID_HOME 后，缺少目标或 NDK 时可分别运行：
+## 先读这些
 
-```powershell
-rustup target add aarch64-linux-android
-android sdk install ndk/27.2.12479018
-```
+- [P1-D 本地 NAS 底座与运行方式](docs/nas.md)
+- [P1-D v1 线协议](docs/protocol-v1.md)
+- [P1-D 威胁模型](docs/threat-model-P1-D.md)
+- [P1-D 验收记录（待所有者确认）](docs/acceptance/P1-D.md)
+- [架构与已批准 D01–D08](docs/decisions/P1.md)
+- [安全边界](SECURITY.md)
+- [依赖、许可证与 RustSec 审查](docs/dependencies.md)
+- 历史：[P1-0](docs/acceptance/P1-0.md)、[P1-A](docs/acceptance/P1-A.md)、[P1-B](docs/acceptance/P1-B.md)、[P1-C](docs/acceptance/P1-C.md)；[受限操作](docs/control.md)、[采集约定](docs/media.md)、[模块历史说明](docs/module.md)
 
-在仓库根目录运行：
+## 构建与本地验证
+
+Windows 主机沿用 Rust 1.97.1 MSVC、Python 3.13、Node 24 和 Android SDK。主机级检查（不连接手机，会写 `target/`）：
 
 ```powershell
 python tools/verify.py
 python tools/validate.py tests/fixtures/example.toml
 ```
 
-复验脚本要求精确的 rustc 版本，使用 Cargo --frozen。探针输出在 target/aarch64-linux-android/release/afds-probe。API 28 仅为探针链接参数，产品最低版本未定。仓库不覆盖全局 Rust 默认工具链。
+Android 模块本地重建沿用 WSL Ubuntu Root 的隔离临时目录，生成 `dist/AFDS-0.4.0-dev-arm64.zip`；它不再是 P1-C 已真机验证的 0.3.0 包：
 
-## 配置边界
+```powershell
+python tools/module.py
+```
 
-[基础 Schema](protocol/schemas/bootstrap.json) 仅约束离线 TOML 样例。schema_version 必须是整数 1，port 为可省略的整数 1–65535，默认 49157。拒绝未知字段、重复键、布尔和浮点值。Python 仅实现当前字段的校验，不是通用 Schema 引擎。禁止在样例中填写真实部署数据。
+Linux 合成集成测试（需要可用的 Linux Rust 1.97.1 目标；本项目用固定 Rust 镜像运行）：
 
-- [架构与工位](docs/decisions/P1.md)
-- [安全边界](SECURITY.md)
-- [来源与许可证](docs/dependencies.md)
-- [P1-0 验收与失败记录](docs/acceptance/P1-0.md)
-- [P1-A 生命周期验收](docs/acceptance/P1-A.md)
-- [P1-B 采集验收](docs/acceptance/P1-B.md)
+```text
+cargo test --locked -p afds-protocol -p afds-nas
+```
 
-原创代码拟采用 LicenseRef-MITNC-1.0，授权文本尚未核验。本阶段不发布。
+P1-D 正式镜像是非 Root 多阶段构建，基础镜像按摘要固定；普通和可复验确定性导出命令见 [Docker 构建](docs/nas.md#构建)。没有向任何 registry 推送镜像。
+
+## 能力与配置
+
+- P1-D 默认仅 Linux 容器或本机回环，合成 `device`/`client` 身份由显式 SHA-256 叶子证书 pin 映射；不同身份/角色/会话不能拼线，撤销重载关闭活动会话，重启不恢复授权。只实现 `device.status`、`session.request`、`session.decide`、`session.stop` 与 `synthetic.relay`；`capture.*`、`ui.action` 不在 v1。
+- P1-C Android 模块仍为固定 60 步、仅自有前台测试页、本人逐次批准、一次操作在途、无远程接口。待批准上限 45 秒（提示文案已修正），批准后整体 120 秒；采集与控制互斥，退出/心跳失效后不自动恢复。见 [受限操作说明](docs/control.md)。
+- [基础 Schema](protocol/schemas/bootstrap.json) 仍只约束离线 TOML 示例，不是 NAS 配置或生产配置验证器；P1-D 的严格 JSON 配置在 [nas.md](docs/nas.md) 中说明。
+
+原创代码拟采用 LicenseRef-MITNC-1.0，正式发布前仍须核验原文与适用性。第三方运行依赖及许可证见 [登记表](docs/dependencies.md)；本阶段不发布。

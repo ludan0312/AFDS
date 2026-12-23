@@ -1,5 +1,7 @@
 # AFDS 工程交接给 DeepSeek（大肥鱼）
 
+> **后续状态说明：** 本文件是接收时的 P1-C 交接快照（基准 `b24a314`）。所有者批准后，接收方已完成 P1-C 提示文案修正与 P1-D 本机合成底座，当前入口见 [README](README.md)、[P1-D 本地底座](docs/nas.md) 和 [P1-D 验收记录](docs/acceptance/P1-D.md)。下文“尚无 Dockerfile/NAS 服务”“未获批进入 P1-D”等描述保留为交接当时事实，不再是当前状态；NAS 真实网络联调、真实设备接入仍延期。
+
 2026-12-23 · Autopilot Flight Director System · 0.3.0-dev · P1-C 完成后交接
 
 ## 先看这里

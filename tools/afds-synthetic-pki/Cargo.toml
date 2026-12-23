@@ -1,0 +1,11 @@
+[package]
+name = "afds-synthetic-pki"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+hex = "0.4.3"
+rcgen = "0.14.12"
+serde_json = "1.0.157"
+sha2 = "0.11.3"
