@@ -1,0 +1,38 @@
+AFDS Non-Commercial License 1.0
+SPDX-License-Identifier: LicenseRef-MITNC-1.0
+
+Copyright (c) 2026 AFDS contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, and distribute copies of the Software,
+subject to the following conditions:
+
+1. NON-COMMERCIAL PURPOSES ONLY. You may not use, copy, modify, distribute,
+   make available, or exploit the Software, in whole or in part, for commercial
+   advantage, commercial purposes, or monetary compensation. This includes,
+   without limitation, selling copies, charging for access to the Software or
+   a service substantially based on it, or incorporating it into a commercial
+   product or paid service. Commercial use requires a separate written license
+   from the copyright holders.
+2. The above copyright notice, this list of conditions, and the following
+   disclaimer must be included in all copies or substantial portions of the
+   Software.
+3. This license does not grant permission to use the names, trademarks, or
+   service marks of the copyright holders, except as required for reasonable
+   and customary attribution.
+4. Modifications must be clearly marked, and the modified Software must not be
+   represented as the original unmodified Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM,
+OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+This is a custom source-available non-commercial license, not an OSI-approved
+open-source license. Third-party components remain under their own upstream
+licenses; see THIRD_PARTY_NOTICES.md.

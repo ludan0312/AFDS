@@ -45,3 +45,5 @@ captures/
 logs/
 .idea/
 .vscode/
+
+!keys/afds-release-ed25519.pem
