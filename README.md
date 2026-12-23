@@ -4,6 +4,8 @@ Android 模块 0.5.0-dev · P1-E2a（真机自验完成，待所有者确认）�
 
 **当前边界：** P1-D 在本机回环以合成身份验证 Rust NAS 服务、TLS 1.3 mTLS、显式叶子证书允许列表、撤销/轮换、重启失效、有界合成媒体转发和非 Root 容器；所有者随后授权在自有 Unraid 部署该镜像并配置公网转发。P1-E1 新增纯标准库 Python SDK。P1-E2a 为 Android 模块加入**仅出站**的 NAS 链接，使用私有 CA/mTLS 和 `phone-main` 身份，只有 `synthetic.relay` 合成回显。默认配置手动连接并逐请求批准；**所有者明确要求最终部署采用自动模式**：`auto_connect=true` 开机自动连接，`auto_approve_synthetic=true` 自动批准合成回显，直到本人手动停止（停止服务、断开 NAS 或停止会话）。该长期授权仅限合成回显，不采集屏幕、不录音、不注入输入。**尚没有真实远程采集/控制、MCP、公网加固验收或把手机交给 AI 远程操作。** 所有者自行配置的公网入口不属于 P1-F/G 安全验收。
 
+> **P1-E2b 工作区状态（未部署、未安装、未验收）：** 源码已新增真实 `capture.snapshot` / `ui.action` scope、手机端有限截图/点击/滑动/导航/白名单打开应用、SDK `request_real_session`/`open_real_media` 与真实 scope 的手动批准界面。离线协议/进程测试通过并本地构建了 `afds-nas:0.5.0-dev-e2b-local` 和 versionCode 8 模块，但**当前 Unraid 仍运行 P1-D 0.4.0-dev，手机仍运行 P1-E2a versionCode 7 且服务已停止**。真机 QQ 验收未开始，见 [P1-E2b 进度](docs/acceptance/P1-E2b.md)。真实 scope 永不自动批准，`auto_approve_synthetic` 仅适用于精确 `synthetic.relay`。
+
 ## 先读这些
 
 - [P1-D 本地 NAS 底座与运行方式](docs/nas.md)

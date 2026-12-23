@@ -10,6 +10,7 @@
   "auto_connect": false,
   "auto_approve_synthetic": false,
   "heartbeat_interval_ms": 15000,
+  "allowed_packages": [],
   "reconnect": {
     "enabled": false,
     "initial_delay_ms": 1000,

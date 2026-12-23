@@ -10,6 +10,7 @@ use afds_protocol::{
     Capability, ClientMessage, ErrorCode, MAX_CONTROL_BYTES, MAX_MEDIA_BYTES, PROTOCOL_VERSION,
     Role, Scope, ServerMessage,
 };
+use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use rustls::{
     ClientConfig, RootCertStore,
@@ -57,12 +58,15 @@ enum LinkState {
     Pending {
         authorization_id: String,
         decision_sent: bool,
+        sensitive: bool,
     },
     Active {
         session_id: String,
+        sensitive: bool,
     },
     Stopping {
         session_id: String,
+        sensitive: bool,
     },
     Error,
 }
@@ -79,16 +83,31 @@ impl LinkState {
             Self::Pending {
                 authorization_id,
                 decision_sent: false,
-            } => format!("net-pending:{authorization_id}"),
+                sensitive,
+            } => format!("net-pending:{authorization_id}{}", real_suffix(*sensitive)),
             Self::Pending {
                 authorization_id,
                 decision_sent: true,
-            } => format!("net-approving:{authorization_id}"),
-            Self::Active { session_id } => format!("net-active:{session_id}"),
-            Self::Stopping { session_id } => format!("net-stopping:{session_id}"),
+                sensitive,
+            } => format!(
+                "net-approving:{authorization_id}{}",
+                real_suffix(*sensitive)
+            ),
+            Self::Active {
+                session_id,
+                sensitive,
+            } => format!("net-active:{session_id}{}", real_suffix(*sensitive)),
+            Self::Stopping {
+                session_id,
+                sensitive,
+            } => format!("net-stopping:{session_id}{}", real_suffix(*sensitive)),
             Self::Error => "net-error".into(),
         }
     }
+}
+
+fn real_suffix(sensitive: bool) -> &'static str {
+    if sensitive { ":r" } else { "" }
 }
 
 type SharedState = Arc<Mutex<LinkState>>;
@@ -215,6 +234,8 @@ struct Config {
     heartbeat_interval_ms: u64,
     #[serde(default)]
     reconnect: ReconnectConfig,
+    #[serde(default)]
+    allowed_packages: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -307,6 +328,11 @@ fn load_config(network_dir: &Path) -> Result<Config> {
         || config.reconnect.max_delay_ms < config.reconnect.initial_delay_ms
         || config.reconnect.max_delay_ms > 300_000
         || config.reconnect.max_attempts > 10_000
+        || config.allowed_packages.len() > 64
+        || config
+            .allowed_packages
+            .iter()
+            .any(|package| !valid_package(package))
     {
         return Err(io::Error::from(io::ErrorKind::InvalidData).into());
     }
@@ -318,6 +344,18 @@ fn load_config(network_dir: &Path) -> Result<Config> {
         verify_private_file(&resolve_asset(network_dir, path)?)?;
     }
     Ok(config)
+}
+
+fn valid_package(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 240
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'_')
+        && value
+            .as_bytes()
+            .first()
+            .is_some_and(|byte| byte.is_ascii_alphanumeric())
 }
 
 /// Relative asset paths must be a single file name inside the root-owned
@@ -493,6 +531,195 @@ async fn echo_media(ws: Ws, mut stop: watch::Receiver<bool>) {
     }
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+enum RealCommand {
+    Snapshot {
+        id: u64,
+    },
+    Tap {
+        id: u64,
+        x: u32,
+        y: u32,
+    },
+    Swipe {
+        id: u64,
+        x1: u32,
+        y1: u32,
+        x2: u32,
+        y2: u32,
+        duration_ms: u32,
+    },
+    Key {
+        id: u64,
+        key: String,
+    },
+    Launch {
+        id: u64,
+        package: String,
+    },
+}
+
+impl RealCommand {
+    fn id(&self) -> u64 {
+        match self {
+            Self::Snapshot { id }
+            | Self::Tap { id, .. }
+            | Self::Swipe { id, .. }
+            | Self::Key { id, .. }
+            | Self::Launch { id, .. } => *id,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SessionKind {
+    Synthetic,
+    Real { snapshot: bool, action: bool },
+}
+
+impl SessionKind {
+    fn sensitive(self) -> bool {
+        !matches!(self, Self::Synthetic)
+    }
+}
+
+fn classify_scopes(scopes: &[Scope]) -> Option<SessionKind> {
+    if scopes == [Scope::SyntheticRelay] {
+        return Some(SessionKind::Synthetic);
+    }
+    if !scopes.is_empty()
+        && scopes
+            .iter()
+            .all(|scope| matches!(scope, Scope::CaptureSnapshot | Scope::UiAction))
+    {
+        return Some(SessionKind::Real {
+            snapshot: scopes.contains(&Scope::CaptureSnapshot),
+            action: scopes.contains(&Scope::UiAction),
+        });
+    }
+    None
+}
+
+fn run_android(program: &str, args: &[String], capture_stdout: bool) -> io::Result<Vec<u8>> {
+    let mut command = std::process::Command::new(format!("/system/bin/{program}"));
+    command.args(args);
+    command.stdout(if capture_stdout {
+        std::process::Stdio::piped()
+    } else {
+        std::process::Stdio::null()
+    });
+    let child = crate::media::spawn(&mut command)?;
+    let output = child.wait_with_output()?;
+    if !output.status.success() {
+        return Err(io::Error::other("device command failed"));
+    }
+    Ok(output.stdout)
+}
+
+async fn real_media(
+    ws: Ws,
+    mut stop: watch::Receiver<bool>,
+    allow_snapshot: bool,
+    allow_action: bool,
+    allowed_packages: Vec<String>,
+) {
+    let (mut sink, mut stream) = ws.split();
+    loop {
+        tokio::select! {
+            _ = stop.changed() => break,
+            message = stream.next() => {
+                let Some(Ok(Message::Binary(data))) = message else { break; };
+                let command: RealCommand = match serde_json::from_slice(data.as_ref()) {
+                    Ok(command) => command,
+                    Err(_) => {
+                        let error = serde_json::json!({"id":0,"ok":false,"error":"invalid"});
+                        if sink.send(Message::Binary(error.to_string().into_bytes().into())).await.is_err() { break; }
+                        continue;
+                    }
+                };
+                let id = command.id();
+                let result: std::result::Result<Option<Vec<u8>>, &'static str> = match command {
+                    RealCommand::Snapshot { .. } if !allow_snapshot => Err("forbidden"),
+                    RealCommand::Snapshot { .. } => {
+                        match tokio::task::spawn_blocking(|| run_android("screencap", &["-p".into()], true)).await {
+                            Ok(Ok(bytes)) if bytes.len() <= 16 * 1024 * 1024
+                                && bytes.starts_with(b"\x89PNG\r\n\x1a\n") => Ok(Some(bytes)),
+                            _ => Err("capture_failed"),
+                        }
+                    }
+                    RealCommand::Tap { .. } if !allow_action => Err("forbidden"),
+                    RealCommand::Tap { x, y, .. } if x > 20_000 || y > 20_000 => Err("invalid"),
+                    RealCommand::Tap { x, y, .. } => {
+                        let args = vec!["tap".into(), x.to_string(), y.to_string()];
+                        match tokio::task::spawn_blocking(move || run_android("input", &args, false)).await {
+                            Ok(Ok(_)) => Ok(None),
+                            _ => Err("action_failed"),
+                        }
+                    }
+                    RealCommand::Swipe { .. } if !allow_action => Err("forbidden"),
+                    RealCommand::Swipe { x1, y1, x2, y2, duration_ms, .. }
+                        if x1 > 20_000 || y1 > 20_000 || x2 > 20_000 || y2 > 20_000
+                            || !(1..=5_000).contains(&duration_ms) => Err("invalid"),
+                    RealCommand::Swipe { x1, y1, x2, y2, duration_ms, .. } => {
+                        let args = vec!["swipe".into(), x1.to_string(), y1.to_string(), x2.to_string(), y2.to_string(), duration_ms.to_string()];
+                        match tokio::task::spawn_blocking(move || run_android("input", &args, false)).await {
+                            Ok(Ok(_)) => Ok(None),
+                            _ => Err("action_failed"),
+                        }
+                    }
+                    RealCommand::Key { .. } if !allow_action => Err("forbidden"),
+                    RealCommand::Key { key, .. } => {
+                        let code = match key.as_str() { "back" => "4", "home" => "3", _ => "" };
+                        if code.is_empty() { Err("invalid") } else {
+                            let args = vec!["keyevent".into(), code.into()];
+                            match tokio::task::spawn_blocking(move || run_android("input", &args, false)).await {
+                                Ok(Ok(_)) => Ok(None),
+                                _ => Err("action_failed"),
+                            }
+                        }
+                    }
+                    RealCommand::Launch { .. } if !allow_action => Err("forbidden"),
+                    RealCommand::Launch { package, .. } if !valid_package(&package) || !allowed_packages.iter().any(|allowed| allowed == &package) => Err("forbidden"),
+                    RealCommand::Launch { package, .. } => {
+                        let args = vec!["-p".into(), package, "-c".into(), "android.intent.category.LAUNCHER".into(), "1".into()];
+                        match tokio::task::spawn_blocking(move || run_android("monkey", &args, false)).await {
+                            Ok(Ok(_)) => Ok(None),
+                            _ => Err("action_failed"),
+                        }
+                    }
+                };
+                match result {
+                    Ok(None) => {
+                        let ack = serde_json::json!({"id": id, "ok": true});
+                        if sink.send(Message::Binary(ack.to_string().into_bytes().into())).await.is_err() { break; }
+                    }
+                    Ok(Some(image)) => {
+                        let encoded = base64::engine::general_purpose::STANDARD.encode(&image);
+                        let chunk_size = 96 * 1024;
+                        let chunks: Vec<_> = encoded.as_bytes().chunks(chunk_size).collect();
+                        let total = chunks.len();
+                        for (index, chunk) in chunks.into_iter().enumerate() {
+                            let response = serde_json::json!({
+                                "id": id, "ok": true, "type": "snapshot",
+                                "chunk": index, "chunks": total,
+                                "total_bytes": image.len(), "data": String::from_utf8_lossy(chunk)
+                            });
+                            if sink.send(Message::Binary(response.to_string().into_bytes().into())).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        let response = serde_json::json!({"id": id, "ok": false, "error": error});
+                        if sink.send(Message::Binary(response.to_string().into_bytes().into())).await.is_err() { break; }
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn send_client<S>(
     sink: &mut S,
     message: ClientMessage,
@@ -520,7 +747,11 @@ async fn run_connection(
     sink.send(Message::Text(
         ClientMessage::DeviceReady {
             v: PROTOCOL_VERSION,
-            capabilities: vec![Capability::SyntheticRelay],
+            capabilities: vec![
+                Capability::SyntheticRelay,
+                Capability::CaptureSnapshot,
+                Capability::UiAction,
+            ],
         }
         .to_json()
         .into(),
@@ -529,8 +760,8 @@ async fn run_connection(
     set_state(state, LinkState::Online);
     *connected = true;
 
-    let mut pending: Option<(String, bool)> = None;
-    let mut active: Option<(String, watch::Sender<bool>)> = None;
+    let mut pending: Option<(String, bool, SessionKind)> = None;
+    let mut active: Option<(String, watch::Sender<bool>, SessionKind)> = None;
     let mut heartbeat = tokio::time::interval(Duration::from_millis(config.heartbeat_interval_ms));
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     heartbeat.tick().await;
@@ -559,20 +790,31 @@ async fn run_connection(
                                 scopes,
                                 ..
                             } => {
-                                if !is_lower_hex(&authorization_id, AUTHORIZATION_BYTES)
-                                    || scopes != [Scope::SyntheticRelay]
-                                {
+                                if !is_lower_hex(&authorization_id, AUTHORIZATION_BYTES) {
                                     return Err(io::Error::from(io::ErrorKind::InvalidData).into());
                                 }
+                                let Some(kind) = classify_scopes(&scopes) else {
+                                    send_client(
+                                        &mut sink,
+                                        ClientMessage::SessionDecide {
+                                            v: PROTOCOL_VERSION,
+                                            authorization_id,
+                                            decision: afds_protocol::Decision::Deny,
+                                        },
+                                    )
+                                    .await?;
+                                    continue;
+                                };
                                 if pending.is_none() && active.is_none() {
-                                    let automatic = config.auto_approve_synthetic;
-                                    pending =
-                                        Some((authorization_id.clone(), automatic));
+                                    let automatic = config.auto_approve_synthetic
+                                        && kind == SessionKind::Synthetic;
+                                    pending = Some((authorization_id.clone(), automatic, kind));
                                     set_state(
                                         state,
                                         LinkState::Pending {
                                             authorization_id: authorization_id.clone(),
                                             decision_sent: automatic,
+                                            sensitive: kind.sensitive(),
                                         },
                                     );
                                     if automatic {
@@ -603,16 +845,18 @@ async fn run_connection(
                                 session,
                                 ..
                             } => {
-                                let approved = pending
-                                    .as_ref()
-                                    .is_some_and(|(current, sent)| {
-                                        current == &authorization_id && *sent
-                                    });
-                                if !approved
+                                let Some((current, sent, kind)) = pending.as_ref() else {
+                                    return Err(io::Error::from(io::ErrorKind::PermissionDenied).into());
+                                };
+                                if current != &authorization_id
+                                    || !*sent
+                                    || session.device_id != config.identity
+                                    || classify_scopes(&session.scopes) != Some(*kind)
                                     || !is_lower_hex(&session.session_id, SESSION_BYTES)
                                 {
                                     return Err(io::Error::from(io::ErrorKind::PermissionDenied).into());
                                 }
+                                let kind = *kind;
                                 pending = None;
                                 let session_id = session.session_id;
                                 let media = connect_ws(
@@ -622,14 +866,30 @@ async fn run_connection(
                                 )
                                 .await?;
                                 let (stop_tx, stop_rx) = watch::channel(false);
-                                tokio::spawn(echo_media(media, stop_rx));
-                                active = Some((session_id.clone(), stop_tx));
+                                match kind {
+                                    SessionKind::Synthetic => {
+                                        tokio::spawn(echo_media(media, stop_rx));
+                                    }
+                                    SessionKind::Real { snapshot, action } => {
+                                        tokio::spawn(real_media(
+                                            media,
+                                            stop_rx,
+                                            snapshot,
+                                            action,
+                                            config.allowed_packages.clone(),
+                                        ));
+                                    }
+                                }
+                                active = Some((session_id.clone(), stop_tx, kind));
                                 // Publish Active only after the device media
                                 // WSS is attached; before this it still reads
                                 // as "approved, waiting for NAS confirmation".
                                 set_state(
                                     state,
-                                    LinkState::Active { session_id },
+                                    LinkState::Active {
+                                        session_id,
+                                        sensitive: kind.sensitive(),
+                                    },
                                 );
                             }
                             ServerMessage::SessionExpired {
@@ -638,16 +898,16 @@ async fn run_connection(
                             } => {
                                 if pending
                                     .as_ref()
-                                    .is_some_and(|(current, _)| current == &authorization_id)
+                                    .is_some_and(|(current, _, _)| current == &authorization_id)
                                 {
                                     pending = None;
                                     set_state(state, LinkState::Online);
                                 }
                             }
                             ServerMessage::SessionStopped { session_id, .. } => {
-                                if let Some((current, _)) = active.as_ref()
+                                if let Some((current, _, _)) = active.as_ref()
                                     && current == &session_id
-                                    && let Some((_, stop_tx)) = active.take()
+                                    && let Some((_, stop_tx, _)) = active.take()
                                 {
                                     let _ = stop_tx.send(true);
                                     set_state(state, LinkState::Online);
@@ -669,7 +929,7 @@ async fn run_connection(
                                     }
                                 }
                                 ErrorCode::UnknownSession => {
-                                    if let Some((_, stop_tx)) = active.take() {
+                                    if let Some((_, stop_tx, _)) = active.take() {
                                         let _ = stop_tx.send(true);
                                     }
                                     pending = None;
@@ -692,7 +952,7 @@ async fn run_connection(
             command = commands.recv() => {
                 match command {
                     Some(Command::Allow(authorization_id)) => {
-                        if let Some((current, sent)) = pending.as_mut()
+                        if let Some((current, sent, kind)) = pending.as_mut()
                             && current == &authorization_id
                             && !*sent
                         {
@@ -711,14 +971,15 @@ async fn run_connection(
                                 LinkState::Pending {
                                     authorization_id: current.clone(),
                                     decision_sent: true,
+                                    sensitive: kind.sensitive(),
                                 },
                             );
                         }
                     }
                     Some(Command::Deny(authorization_id)) => {
-                        let matches = pending
-                            .as_ref()
-                            .is_some_and(|(current, sent)| current == &authorization_id && !*sent);
+                        let matches = pending.as_ref().is_some_and(
+                            |(current, sent, _)| current == &authorization_id && !*sent,
+                        );
                         if matches {
                             send_client(
                                 &mut sink,
@@ -734,7 +995,7 @@ async fn run_connection(
                         }
                     }
                     Some(Command::StopSession) => {
-                        if let Some((session_id, _)) = active.as_ref() {
+                        if let Some((session_id, _, kind)) = active.as_ref() {
                             let session_id = session_id.clone();
                             send_client(
                                 &mut sink,
@@ -744,11 +1005,17 @@ async fn run_connection(
                                 },
                             )
                             .await?;
-                            set_state(state, LinkState::Stopping { session_id });
+                            set_state(
+                                state,
+                                LinkState::Stopping {
+                                    session_id,
+                                    sensitive: kind.sensitive(),
+                                },
+                            );
                         }
                     }
                     Some(Command::Shutdown) | None => {
-                        if let Some((_, stop_tx)) = active.take() {
+                        if let Some((_, stop_tx, _)) = active.take() {
                             let _ = stop_tx.send(true);
                         }
                         set_state(state, LinkState::Stopped);
@@ -845,28 +1112,36 @@ pub fn command(word: &str, controller: &mut Option<Controller>, network_dir: &Pa
         };
     }
     if word == "net-stop-session" {
-        let active = matches!(get_state(&current.state), LinkState::Active { .. });
-        if !active {
+        if let LinkState::Active {
+            session_id,
+            sensitive,
+        } = get_state(&current.state)
+        {
+            if current.send(Command::StopSession) {
+                set_state(
+                    &current.state,
+                    LinkState::Stopping {
+                        session_id,
+                        sensitive,
+                    },
+                );
+                return "accepted".into();
+            }
+            set_state(&current.state, LinkState::Error);
             return "denied".into();
         }
-        if current.send(Command::StopSession) {
-            if let LinkState::Active { session_id } = get_state(&current.state) {
-                set_state(&current.state, LinkState::Stopping { session_id });
-            }
-            return "accepted".into();
-        }
-        set_state(&current.state, LinkState::Error);
         return "denied".into();
     }
     if let Some(id) = word.strip_prefix("net-allow-") {
-        let pending = matches!(
-            get_state(&current.state),
-            LinkState::Pending {
-                authorization_id,
-                decision_sent: false,
-            } if authorization_id == id
-        );
-        if !is_lower_hex(id, AUTHORIZATION_BYTES) || !pending {
+        let LinkState::Pending {
+            authorization_id,
+            decision_sent: false,
+            sensitive,
+        } = get_state(&current.state)
+        else {
+            return "denied".into();
+        };
+        if !is_lower_hex(id, AUTHORIZATION_BYTES) || authorization_id != id {
             return "denied".into();
         }
         // Mark the decision before queuing it so a second UI/CLI action can
@@ -876,6 +1151,7 @@ pub fn command(word: &str, controller: &mut Option<Controller>, network_dir: &Pa
             LinkState::Pending {
                 authorization_id: id.to_owned(),
                 decision_sent: true,
+                sensitive,
             },
         );
         if current.send(Command::Allow(id.to_owned())) {
@@ -886,14 +1162,15 @@ pub fn command(word: &str, controller: &mut Option<Controller>, network_dir: &Pa
         }
     }
     if let Some(id) = word.strip_prefix("net-deny-") {
-        let pending = matches!(
-            get_state(&current.state),
-            LinkState::Pending {
-                authorization_id,
-                decision_sent: false,
-            } if authorization_id == id
-        );
-        if !is_lower_hex(id, AUTHORIZATION_BYTES) || !pending {
+        let LinkState::Pending {
+            authorization_id,
+            decision_sent: false,
+            ..
+        } = get_state(&current.state)
+        else {
+            return "denied".into();
+        };
+        if !is_lower_hex(id, AUTHORIZATION_BYTES) || authorization_id != id {
             return "denied".into();
         }
         // Denial is local until the worker sends it; hide the pending UI now.
@@ -926,16 +1203,29 @@ mod tests {
             LinkState::Pending {
                 authorization_id: "a".repeat(32),
                 decision_sent: false,
+                sensitive: false,
             },
             LinkState::Pending {
                 authorization_id: "a".repeat(32),
                 decision_sent: true,
+                sensitive: false,
             },
             LinkState::Active {
                 session_id: "b".repeat(64),
+                sensitive: false,
             },
             LinkState::Stopping {
                 session_id: "b".repeat(64),
+                sensitive: false,
+            },
+            LinkState::Pending {
+                authorization_id: "a".repeat(32),
+                decision_sent: false,
+                sensitive: true,
+            },
+            LinkState::Active {
+                session_id: "b".repeat(64),
+                sensitive: true,
             },
         ] {
             let text = value.text();
@@ -973,6 +1263,7 @@ mod tests {
         let pending = LinkState::Pending {
             authorization_id: id.clone(),
             decision_sent: false,
+            sensitive: false,
         };
         let (controller, mut rx) = dummy(pending.clone());
         let mut network = Some(controller);
@@ -1030,6 +1321,7 @@ mod tests {
         assert!(rx.try_recv().is_err());
         let (controller, mut rx) = dummy(LinkState::Active {
             session_id: session.clone(),
+            sensitive: false,
         });
         let mut network = Some(controller);
         assert_eq!(
@@ -1061,6 +1353,32 @@ mod tests {
         assert_eq!(reconnect_delay(&strategy, 3), 400);
         assert_eq!(reconnect_delay(&strategy, 4), 500);
         assert_eq!(reconnect_delay(&strategy, u32::MAX), 500);
+    }
+
+    #[test]
+    fn real_scopes_are_classified_separately_from_synthetic_and_invalid_mixes() {
+        assert_eq!(
+            classify_scopes(&[Scope::SyntheticRelay]),
+            Some(SessionKind::Synthetic)
+        );
+        assert_eq!(
+            classify_scopes(&[Scope::CaptureSnapshot, Scope::UiAction]),
+            Some(SessionKind::Real {
+                snapshot: true,
+                action: true,
+            })
+        );
+        assert_eq!(
+            classify_scopes(&[Scope::UiAction]),
+            Some(SessionKind::Real {
+                snapshot: false,
+                action: true,
+            })
+        );
+        assert_eq!(
+            classify_scopes(&[Scope::SyntheticRelay, Scope::UiAction]),
+            None
+        );
     }
 
     #[test]

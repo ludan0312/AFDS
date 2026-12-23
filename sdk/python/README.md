@@ -1,6 +1,6 @@
-# AFDS Python SDK（P1-E1 本地合成范围）
+# AFDS Python SDK（P1-E2b 采集/控制扩展）
 
-版本 `0.1.0-dev`，针对 AFDS NAS `0.4.0-dev` 的 v1 协议。**只实现了 `synthetic.relay` 本地合成闭环**：没有真实截屏/视频流、远程输入、MCP 适配、文件上传或公网功能。运行时只用 Python 3.13 标准库（`ssl`、`socket`、`json`、`secrets` 等），不依赖第三方 pip 包。
+版本 `0.2.0-dev`，针对 AFDS NAS v1 协议。保留 `synthetic.relay`（P1-E1）兼容 API；另新增 `request_real_session` / `open_real_media` 用于**本人逐次批准**的 `capture.snapshot` + `ui.action` 真实会话。NAS/手机部署须为支持真实 scope 的 E2b 版本；只有合成 scope 的旧 NAS 会返回不支持/拒绝。仍然没有 `capture.stream`、音频、MCP、文件上传或公网功能。运行时只用 Python 3.13 标准库（`ssl`、`socket`、`json`、`secrets`、`base64` 等），不依赖第三方 pip 包。
 
 本工位暂不提供发布打包元数据；把 `sdk/python` 加入 `PYTHONPATH`（或 `sys.path`）后导入 `afds_sdk`。发布打包、类型存根和最终许可声明留到后续发布收口。
 
@@ -47,3 +47,21 @@ finally:
 - `sdk/python` 没有依赖安装脚本、发布 wheel 或 `pyproject.toml`；版本与许可以 P1-G 发布收口为准。本阶段只按仓库内源码路径导入。
 
 P1-E1 的自动化模拟脚本见 [tests/e1_simulation.py](../../tests/e1_simulation.py) 与 [tests/e1_expiry.py](../../tests/e1_expiry.py)，实测记录见 [P1-E1 验收记录](../../docs/acceptance/P1-E1.md)。
+
+## 真实采集/受限控制会话（P1-E2b）
+
+`request_session(...)` 仍是 **仅合成** 的兼容 API，会继续拒绝 `ui.action` 等 scope。真实 scope 必须显式用单独方法请求，且不能在现有手机配置中自动批准：
+
+```python
+pending = client.request_real_session("phone-main")  # 默认 capture.snapshot + ui.action
+session = pending.wait(timeout=50)                    # 需所有者在手机 WebUI 二次确认
+with client.open_real_media(session) as remote:
+    png = remote.snapshot(timeout=10)                 # 1..16 MiB PNG，分块重组后才返回
+    remote.launch("com.tencent.mobileqq")             # 仅手机 allowed_packages 白名单内
+    remote.tap(600, 1300)
+    remote.swipe(600, 2000, 600, 600, 300)
+    remote.key("back")                                # 仅 back/home
+client.stop_session(session)
+```
+
+真实媒体仍是 `/v1/media?session=...` 的 mTLS/WSS，但二进制消息是手机端解释的 JSON 命令；`synthetic.relay` 仍是原样字节回显、不解析。`RealMediaChannel` 不做自动重试，调用方必须按 `id` 串行等待；超时/错误后需停止会话或重新取得批准，不能重复提交可能非幂等的点击/启动。`snapshot` 是只读的但 SDK 同样不会自动重试。`launch` 仅接受手机 `allowed_packages` 中的包名；`tap/swipe` 不做应用内容识别，也不保证目标页面已加载。真实画面可能含敏感内容：只留在所有者批准的内存/本地，不要写入仓库、日志或上传第三方；SDK 不写媒体文件或遥测。该 SDK 方法只完成客户端部分，真机 QQ 实测须等部署新 NAS/手机包后由所有者窗口授权完成。

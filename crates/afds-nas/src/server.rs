@@ -326,18 +326,16 @@ impl Runtime {
                 if principal.role != Role::Client {
                     return Err(ErrorCode::Forbidden);
                 }
-                if scopes != [Scope::SyntheticRelay] {
-                    return Err(ErrorCode::InvalidRequest);
-                }
                 let policy = self.security().policy.clone();
                 if policy.identity_role(&device_id) != Some(&Role::Device) {
                     return Err(ErrorCode::UnknownDevice);
                 }
-                let device_ready = state
-                    .devices
-                    .get(&device_id)
-                    .is_some_and(|caps| caps.contains(&Capability::SyntheticRelay));
-                if !state.peers.contains_key(&device_id) || !device_ready {
+                let capabilities = state.devices.get(&device_id).cloned().unwrap_or_default();
+                let scopes_supported = !scopes.is_empty()
+                    && scopes
+                        .iter()
+                        .all(|scope| capabilities.contains(&scope.capability()));
+                if !state.peers.contains_key(&device_id) || !scopes_supported {
                     return Err(ErrorCode::DeviceUnavailable);
                 }
                 if state.pending.len() >= MAX_PENDING {

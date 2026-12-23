@@ -9,6 +9,7 @@ dependencies = [
  "afds-nas",
  "afds-protocol",
  "afds-synthetic-pki",
+ "base64",
  "futures-util",
  "libc",
  "rustls",

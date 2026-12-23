@@ -54,20 +54,20 @@ const netNames={
   "net-error":"连接失败或已断开 · 请重试", "unknown":"网络状态未知"
 };
 function renderNet() {
-  const pending=/^net-pending:([a-f0-9]{32})$/.exec(netState);
-  const approving=/^net-approving:([a-f0-9]{32})$/.exec(netState);
-  const active=/^net-active:([a-f0-9]{64})$/.exec(netState);
-  const stopping=/^net-stopping:([a-f0-9]{64})$/.exec(netState);
+  const pending=/^net-pending:([a-f0-9]{32})(:r)?$/.exec(netState);
+  const approving=/^net-approving:([a-f0-9]{32})(:r)?$/.exec(netState);
+  const active=/^net-active:([a-f0-9]{64})(:r)?$/.exec(netState);
+  const stopping=/^net-stopping:([a-f0-9]{64})(:r)?$/.exec(netState);
   const reconnecting=/^net-reconnecting:\d+:\d+$/.exec(netState);
   if(!pending||allowArmed!==pending[1])allowArmed="";
   const deciding=/^net-(?:allow-|deny-|stop-session$|stop$)/.test(netInflight);
   const connected=netState.startsWith("net-online")||pending||approving||active||stopping||reconnecting;
   const service=agentState!=="stopped"&&agentState!=="unknown";
   let text=netNames[netState];
-  if(pending)text="有远程合成转发请求等待你决定";
-  if(approving)text="已批准，等待 NAS 确认…";
-  if(active)text="合成转发会话进行中 · 只回显测试字节";
-  if(stopping)text="正在停止合成会话…";
+  if(pending)text=pending[2]?"真实屏幕与控制请求等待你决定":"有远程合成转发请求等待你决定";
+  if(approving)text=approving[2]?"已批准真实控制请求，等待会话就绪…":"已批准，等待 NAS 确认…";
+  if(active)text=active[2]?"真实屏幕与控制会话进行中":"合成转发会话进行中 · 只回显测试字节";
+  if(stopping)text=stopping[2]?"正在停止真实控制会话…":"正在停止合成会话…";
   if(reconnecting)text="NAS 连接中断 · 按策略重连中…";
   el("net-status").textContent=text??"网络状态未知";
   el("net-connect").hidden=!service||!(netState==="net-stopped"||netState==="net-error"||netState==="unknown");
@@ -76,7 +76,10 @@ function renderNet() {
   el("net-allow").hidden=!pending||document.hidden||deciding;
   el("net-deny").hidden=!pending||document.hidden||deciding;
   el("net-stop-session").hidden=!active||document.hidden||deciding;
-  el("net-allow").textContent=allowArmed?"再次点击确认 · 仅批准本次":"仅批准本次合成转发";
+  el("net-consent").textContent=pending?(pending[2]
+    ?"真实采集与控制请求：批准后本次会话可获取当前屏幕画面，并执行点击、滑动、返回/主页键及配置允许的打开应用。可能包含敏感内容，只有本次本人授权可用。"
+    :"已认证客户端请求建立合成转发会话。批准后只在这次会话内原样回显测试字节，最长 45 秒等待你的决定。离开本页或停止服务都会断开。"):"";
+  el("net-allow").textContent=allowArmed?"再次点击确认 · 仅批准本次":(pending&&pending[2]?"仅批准本次真实屏幕与控制":"仅批准本次合成转发");
 }
 function netSend(word) {
   if(!netWords.test(word))return;
@@ -88,13 +91,16 @@ function netSend(word) {
     else return;
   }
   if(word.startsWith("net-allow-")||word.startsWith("net-deny-")){
-    const match=/^net-pending:([a-f0-9]{32})$/.exec(netState);
+    const match=/^net-pending:([a-f0-9]{32})(?::r)?$/.exec(netState);
     if(!match||!word.endsWith(match[1])||document.hidden)return;
   }
-  if(word==="net-stop-session"&&!/^net-active:[a-f0-9]{64}$/.test(netState))return;
+  if(word==="net-stop-session"&&!/^net-active:[a-f0-9]{64}(?::r)?$/.test(netState))return;
   // Hide decision controls before the async root callback. These are optimistic
   // display states; a rejected/stale command is corrected by the next poll.
-  if(word.startsWith("net-allow-"))netState="net-approving:"+word.slice("net-allow-".length);
+  if(word.startsWith("net-allow-")){
+    const pending=/^net-pending:[a-f0-9]{32}(:r)?$/.exec(netState);
+    netState="net-approving:"+word.slice("net-allow-".length)+(pending?pending[1]||"":"");
+  }
   if(word.startsWith("net-deny-"))netState="net-online";
   if(word==="net-stop-session"&&/^net-active:/.test(netState))netState="net-stopping:"+netState.slice("net-active:".length);
   netBusy=true; netInflight=word; renderNet();
@@ -117,11 +123,11 @@ el("net-connect").onclick=()=>netSend("net-start");
 el("net-stop").onclick=()=>netSend("net-stop");
 el("net-allow").onclick=(event)=>{
   if(!event||event.isTrusted!==true||document.hidden)return;
-  const m=/^net-pending:([a-f0-9]{32})$/.exec(netState);if(!m)return;
+  const m=/^net-pending:([a-f0-9]{32})(?::r)?$/.exec(netState);if(!m)return;
   if(allowArmed===m[1]&&Date.now()-allowArmedAt<5000){allowArmed="";netSend("net-allow-"+m[1]);return;}
   allowArmed=m[1];allowArmedAt=Date.now();renderNet();
 };
-el("net-deny").onclick=()=>{const m=/^net-pending:([a-f0-9]{32})$/.exec(netState);if(m)netSend("net-deny-"+m[1]);};
+el("net-deny").onclick=()=>{const m=/^net-pending:([a-f0-9]{32})(?::r)?$/.exec(netState);if(m)netSend("net-deny-"+m[1]);};
 el("net-stop-session").onclick=()=>netSend("net-stop-session");
 document.addEventListener("visibilitychange",()=>send(document.hidden?"stop":"visible"));
 window.addEventListener("pagehide",()=>send("stop"));

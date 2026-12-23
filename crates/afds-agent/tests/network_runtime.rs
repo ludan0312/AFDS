@@ -456,13 +456,17 @@ async fn client_login(env: &TestEnv) -> Res<Ws> {
 }
 
 async fn request_session(ws: &mut Ws, request_id: &str) -> Res<String> {
+    request_scopes(ws, request_id, vec![Scope::SyntheticRelay]).await
+}
+
+async fn request_scopes(ws: &mut Ws, request_id: &str, scopes: Vec<Scope>) -> Res<String> {
     send(
         ws,
         &ClientMessage::SessionRequest {
             v: PROTOCOL_VERSION,
             request_id: request_id.to_owned(),
             device_id: "phone-main".into(),
-            scopes: vec![Scope::SyntheticRelay],
+            scopes,
         },
     )
     .await?;
@@ -503,7 +507,12 @@ async fn wait_device_online(ws: &mut Ws) -> Res<()> {
                 && devices.iter().any(|device| {
                     device.device_id == "phone-main"
                         && device.online
-                        && device.capabilities == [Capability::SyntheticRelay]
+                        && device.capabilities
+                            == [
+                                Capability::SyntheticRelay,
+                                Capability::CaptureSnapshot,
+                                Capability::UiAction,
+                            ]
                 }) =>
             {
                 return Ok(());
@@ -535,6 +544,14 @@ async fn expect_denied(ws: &mut Ws, authorization_id: &str) -> Res<()> {
 }
 
 async fn expect_approved(ws: &mut Ws, authorization_id: &str) -> Res<afds_protocol::SessionInfo> {
+    expect_approved_scopes(ws, authorization_id, &[Scope::SyntheticRelay]).await
+}
+
+async fn expect_approved_scopes(
+    ws: &mut Ws,
+    authorization_id: &str,
+    scopes: &[Scope],
+) -> Res<afds_protocol::SessionInfo> {
     match recv_required(ws, 3000).await? {
         ServerMessage::SessionApproved {
             authorization_id: got,
@@ -543,7 +560,7 @@ async fn expect_approved(ws: &mut Ws, authorization_id: &str) -> Res<afds_protoc
         } if got == authorization_id
             && session.device_id == "phone-main"
             && session.client_id == "admin-laptop"
-            && session.scopes == [Scope::SyntheticRelay] =>
+            && session.scopes == scopes =>
         {
             Ok(session)
         }
@@ -1009,4 +1026,89 @@ async fn auto_mode_reconnects_after_drop_without_resuming_old_session() -> Res<(
         }
     }
     Err("fresh auto-approved echo after reconnect failed".into())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn real_scopes_require_owner_and_real_media_commands_are_scope_checked() -> Res<()> {
+    let mut env = TestEnv::start().await?;
+    env.start_phone(true)?;
+    let root = env.root.clone();
+    wait_status(&root, |value| value == "net-online", 6).await?;
+    let mut client = client_login(&env).await?;
+    wait_device_online(&mut client).await?;
+
+    // Even in automatic synthetic mode, a real scope creates an explicit owner
+    // prompt and is not approved until the local owner decision arrives.
+    let auth = request_scopes(&mut client, "real-deny", vec![Scope::UiAction]).await?;
+    wait_status(&root, |value| value == format!("net-pending:{auth}:r"), 4).await?;
+    if let Some(message) = recv(&mut client, 500).await? {
+        return Err(format!("real scope was auto-approved: {message:?}"));
+    }
+    assert_eq!(cli(&root, &format!("net-deny-{auth}"))?, "accepted");
+    expect_denied(&mut client, &auth).await?;
+    wait_status(&root, |value| value == "net-online", 3).await?;
+
+    let auth = request_scopes(&mut client, "real-allow", vec![Scope::UiAction]).await?;
+    wait_status(&root, |value| value == format!("net-pending:{auth}:r"), 4).await?;
+    assert_eq!(cli(&root, &format!("net-allow-{auth}"))?, "accepted");
+    let session = expect_approved_scopes(&mut client, &auth, &[Scope::UiAction]).await?;
+    wait_status(
+        &root,
+        |value| value == format!("net-active:{}:r", session.session_id),
+        5,
+    )
+    .await?;
+    let mut media = connect_as(
+        &env,
+        &env.pki.client_primary,
+        &format!("/v1/media?session={}", session.session_id),
+    )
+    .await?;
+
+    // Command parsing and relay work on Linux; without capture.snapshot the
+    // phone rejects a snapshot before trying any Android command.
+    let command = br#"{"id":1,"op":"snapshot"}"#;
+    media
+        .send(Message::Binary(command.as_slice().into()))
+        .await
+        .map_err(string)?;
+    let response = match timeout(Duration::from_secs(3), media.next()).await {
+        Ok(Some(Ok(Message::Binary(data)))) => data,
+        other => return Err(format!("no real media response: {other:?}")),
+    };
+    let value: serde_json::Value = serde_json::from_slice(response.as_ref()).map_err(string)?;
+    if value.get("id") != Some(&serde_json::json!(1))
+        || value.get("ok") != Some(&serde_json::json!(false))
+        || value.get("error") != Some(&serde_json::json!("forbidden"))
+    {
+        return Err(format!("snapshot was not scope-denied: {value}"));
+    }
+    // launch with an empty test allowlist must also be forbidden without
+    // spawning anything on the host.
+    let command = br#"{"id":2,"op":"launch","package":"com.example.notallowed"}"#;
+    media
+        .send(Message::Binary(command.as_slice().into()))
+        .await
+        .map_err(string)?;
+    let response = match timeout(Duration::from_secs(3), media.next()).await {
+        Ok(Some(Ok(Message::Binary(data)))) => data,
+        other => return Err(format!("no launch rejection: {other:?}")),
+    };
+    let value: serde_json::Value = serde_json::from_slice(response.as_ref()).map_err(string)?;
+    if value.get("ok") != Some(&serde_json::json!(false))
+        || value.get("error") != Some(&serde_json::json!("forbidden"))
+    {
+        return Err(format!("non-allowlisted launch was not denied: {value}"));
+    }
+    assert_eq!(cli(&root, "net-stop-session")?, "accepted");
+    match recv_required(&mut client, 3000).await? {
+        ServerMessage::SessionStopped {
+            session_id,
+            reason: StopReason::StopRequested,
+            ..
+        } if session_id == session.session_id => {}
+        other => return Err(format!("expected real session stop, got {other:?}")),
+    }
+    wait_status(&root, |value| value == "net-online", 3).await?;
+    Ok(())
 }

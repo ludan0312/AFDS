@@ -2,6 +2,8 @@
 
 `PROTOCOL_VERSION = 1`，版本 0.4.0-dev。该协议只用于本机回环的合成设备与合成客户端；真实手机、真实 NAS、真实采集与输入尚未接入。参考实现是 [afds-protocol](../crates/afds-protocol) 与 [afds-nas](../crates/afds-nas)。
 
+> **P1-E2b 扩展（源码已实现，等待可用手机窗口后安装/部署验收）。** 本页前半保留 P1-D 合成范围说明；其后 E2b 新增 `capture.snapshot`、`ui.action` 两个能力/scope（`capture.stream` 仍未实现），设备声明能力后 client 可请求对应 scope，服务端按设备声明的能力校验。真实 scope **不会**被自动批准；必须由本人在 WebUI 对带 `:r` 标记的待批准请求二次确认。批准后复用同一 `/v1/media` 二进制 opaque relay，手机把客户端的小型 JSON 命令解释为有限的截图/输入操作。详细命令见文末 "P1-E2b 真机采集与受限控制扩展"。
+
 ## 传输与边界
 
 - 一个可配置的 TCP 端口，默认 `49157`；本机仅发布到 `127.0.0.1`。客户端和合成设备都主动向 NAS 建连，没有手机入站监听。
@@ -76,3 +78,28 @@ JSON 对象必须包含整数 `v`（必须为 1）、字符串 `type` 和该类�
 `synthetic.relay` 只是不透明字节转发，不能解释为视频流产品协议。它不含逐帧时间戳、旋转协商、关键帧重订阅、内容类型、录制或解码，也没有真实手机生产者。现有本地 AFB1 分帧仍仅供受信本机接收器使用，不是本网络协议。
 
 真实 `capture.snapshot`、`capture.stream`、`ui.action` 尚未设计/实现；将来必须另立版本化契约与独立授权范围，不能把 `synthetic.relay` 授权或现有 P1-C 的 `ui-*` 本地临时标识映射成远程权限。认证终止在 NAS 两段 TLS 上，按 D03 NAS 内存可见明文媒体；本阶段无媒体/密钥材料上传第三方。
+
+## P1-E2b 真机采集与受限控制扩展
+
+本扩展仍在 v1 线协议内，不新增控制消息类型。`device.ready` 的手机实现声明三种能力/scope：`synthetic.relay`、`capture.snapshot`、`ui.action`。`session.request.scopes` 必须是设备已声明能力中的非空、不重复子集；手机只接受 `[synthetic.relay]` 的合成回显，或仅由 `capture.snapshot`/`ui.action` 组成的真实 scope 集合（混合 `synthetic.relay` 与真实 scope 会被设备拒绝）。服务端只按能力交集校验，不把合成字节解释成输入；真实含义由手机端在获得对应批准后执行。
+
+**授权：** 即使手机设置了 `auto_approve_synthetic=true`，也只对**精确** `[{synthetic.relay}]` 自动批准。任何真实 scope 请求在手机上保持 `net-pending:<authorization_id>:r`，必须在 WebUI 二次确认批准（或测试脚本调用相同的本地 root 命令）；没有自动批准真实 scope 的配置。批准后状态为 `net-active:<session_id>:r`，停止中为 `net-stopping:<session_id>:r`。拒绝/过期/停止与合成相同。
+
+**媒体命令帧：** 真实 scope 会话批准后，客户端打开 `/v1/media?session=<session_id>`，与设备媒体 WSS 两端都接入后，客户端发送的每条二进制消息是一个 UTF-8 JSON 对象；手机回发的也是二进制消息。对 `synthetic.relay` 仍是纯 opaque 字节回显，不解析命令。NAS 对真实媒体只做原样二进制转发（仍限 256 KiB/消息、队列 16），不知道也不执行这些语义。
+
+客户端命令示例（`id` 为客户端递增的正整数 u64）：
+
+```json
+{"id":1,"op":"snapshot"}
+{"id":2,"op":"tap","x":600,"y":1300}
+{"id":3,"op":"swipe","x1":600,"y1":2000,"x2":600,"y2":600,"duration_ms":300}
+{"id":4,"op":"key","key":"back"}
+{"id":5,"op":"launch","package":"com.tencent.mobileqq"}
+```
+
+- `snapshot` 需要 `capture.snapshot` scope；手机运行系统 `screencap -p`，返回 PNG（1..16 MiB）。因单帧上限，手机把标准 Base64 切成不超过 96 KiB 原文字节的块，发送若干二进制 JSON 帧：`{"id":N,"ok":true,"type":"snapshot","chunk":0,"chunks":K,"total_bytes":S,"data":"<base64>"}`。客户端按 `chunk` 重组、校验 PNG 签名与 `total_bytes`。图像可能含敏感内容，只放在批准会话内存/所有者本地，不写 repo、NAS 日志或手机状态日志。
+- `ui.action` 允许：`tap`（坐标 0..20000）；`swipe`（四点 0..20000，`duration_ms` 1..5000）；`key` 仅 `back`（KEYCODE_BACK）或 `home`（KEYCODE_HOME）；`launch` 只能打开手机私有 `allowed_packages` 白名单里的应用包名（配置字段见 [手机网络配置](phone-network.md)）。
+- 每个成功动作/拒绝/错误回一个二进制 JSON，例如 `{"id":2,"ok":true}` 或 `{"id":2,"ok":false,"error":"forbidden"}`。错误词包括 `forbidden`、`invalid`、`capture_failed`、`action_failed`。命令按收到顺序处理，客户端必须串行等待对应 id；SDK `RealMediaChannel` 不自动重试任何动作，避免重复点击/启动。
+- 手机端在真实会话中调用 `/system/bin/screencap`、`/system/bin/input`、`/system/bin/monkey`；不接受文本、任意 shell、任意路径、坐标注入或包名注入。白名单在 root-owned `config.json`，默认空。
+
+**边界：** `capture.stream` 未实现；真实视频流、音频、剪贴板、任意应用枚举/文件访问、文本输入、长按/多指手势、shell 均不在本扩展。真实 scope 不因 `auto_connect`/`auto_approve_synthetic` 自动授权；AUTOMATION/验收只可调用与同等本地批准路径，不能绕过。当前只是源码与离线测试阶段，真机 QQ 验收和服务器更新须在所有者允许使用手机后的窗口完成。

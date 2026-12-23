@@ -1,7 +1,8 @@
-"""AFDS P1-E local synthetic SDK.
+"""AFDS P1-E2 Python SDK.
 
-Only ``synthetic.relay`` is available. This is not a real screen capture,
-remote-input or MCP client.
+``synthetic.relay`` remains the default. The separate real-session methods
+allow owner-approved capture.snapshot/ui.action sessions. This is not an MCP
+client or an authorization bypass.
 """
 
 from .client import (
@@ -9,6 +10,7 @@ from .client import (
     MediaChannel,
     NasClient,
     PendingSession,
+    RealMediaChannel,
     Session,
 )
 from .errors import (
@@ -29,6 +31,7 @@ __all__ = [
     "NasClient",
     "PendingSession",
     "ProtocolError",
+    "RealMediaChannel",
     "ServerError",
     "Session",
     "SessionDenied",
@@ -36,4 +39,4 @@ __all__ = [
     "TransportError",
 ]
 
-__version__ = "0.1.0-dev"
+__version__ = "0.2.0-dev"

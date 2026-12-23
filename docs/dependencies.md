@@ -1,5 +1,9 @@
 # 依赖登记
 
+## P1-E2b 新增（源码/本地构建，未部署）
+
+`afds-agent` 的 Android `network` 特性新增直接依赖 `base64 0.23.1`（已在 P1-D 锁定图中的现有版本，用于经批准会话的 PNG 分块；只在 `network` 选项启用，不进入 musl 本地模拟/默认 host 构建），其余沿用已登记 crate；`Cargo.lock` 最终 SHA-256 `e36ad3a97fdf9b081a59332920abc74c566d17cb325e89e8135f82dab95a337b`。`cargo-audit 0.23.0` 重新扫描仍为 1689 条公告/120 个依赖、退出 0。Python SDK 源码版本升为 `0.2.0-dev`，仍只用标准库（新增只使用 `base64` 标准库）；无新增 pip/npm 包。E2b 源码/本地产物未上传 Unraid、未安装手机；许可证归集/签名仍归 P1-G。
+
 ## P1-E2a 新增（2026-12-23）
 
 Android 模块 `afds-agent` 升到 0.5.0-dev（versionCode 7）并新增可选 Cargo 特性 `network`，只在 Android 生产构建启用；它复用 P1-D 已锁定的 `afds-protocol`、`serde`、`serde_json`、`tokio`、`tokio-rustls`、`rustls`(ring)、`tokio-tungstenite`、`futures-util`，没有新增或升级任何外部 crate 版本。`Cargo.lock` 因本地包版本升到 0.5.0-dev 及 `afds-agent` 普通/开发依赖列表更新而改变（SHA-256 `e73215f779db4e89cab7d53b5158855afc2e303c8d70440bb3dc9df0c8dde853`），并非新增第三方版本；测试开发依赖 `afds-nas`、`afds-synthetic-pki`、`tempfile`、`libc`、`tokio` 的额外特性只是复用锁定包。全工作区 `cargo fmt`/Clippy/测试通过。2026-12-23 在固定 Linux 工具链用 cargo-audit 0.23.0 重新扫描：加载 1689 条公告、120 个锁定依赖，退出 0、零漏洞/零警告；这只是当前 RustSec 快照，不代替 P1-G 归集。Linux 下 `cargo test -p afds-agent --features network` 另通过 6 项单元测试与 5 项真实进程内 NAS 集成测试（TLS 负向、批准/拒绝/停止、心跳、真实 45 秒过期、自动模式、真实断线重连）；这些属于开发者回归，`tools/verify.py` 和 `tools/module.py` 尚未自动运行该 Linux 特性套件，验收时用固定 Rust 容器手工执行。

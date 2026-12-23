@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
+import base64
 import json
 import os
 import secrets
@@ -24,6 +25,7 @@ PROTOCOL_VERSION = 1
 MAX_CONTROL_BYTES = 16 * 1024
 MAX_MEDIA_BYTES = MAX_MESSAGE_BYTES
 SUPPORTED_SCOPES = ("synthetic.relay",)
+REAL_SCOPES = ("capture.snapshot", "ui.action")
 DEFAULT_SESSION_WAIT = 50.0
 
 
@@ -131,6 +133,148 @@ class MediaChannel:
             self._ws.abort()
 
     def __enter__(self) -> "MediaChannel":
+        return self
+
+    def __exit__(self, *_error: object) -> None:
+        self.close()
+
+
+class RealMediaChannel:
+    """Ordered, request/response commands for an owner-approved real session.
+
+    Frames are binary UTF-8 JSON plus base64 screenshot chunks, relayed opaquely
+    by NAS. Nothing is retried automatically. Use only in a live owner-approved
+    capture.snapshot/ui.action session.
+    """
+
+    def __init__(self, websocket: TLSWebSocket):
+        self._ws = websocket
+        self._closed = False
+        self._sequence = 0
+
+    def _send(self, op: str, **fields: Any) -> int:
+        if self._closed:
+            raise ConnectionClosed("real media channel is closed")
+        self._sequence += 1
+        ident = self._sequence
+        command = {"id": ident, "op": op, **fields}
+        self._ws.send_binary(json.dumps(command, separators=(",", ":")).encode("ascii"))
+        return ident
+
+    def _response(self, ident: int, timeout: float | None = None) -> dict[str, Any]:
+        raw = self._ws.recv_binary(timeout)
+        try:
+            value = json.loads(raw.decode("ascii"))
+        except (UnicodeDecodeError, ValueError) as error:
+            raise ProtocolError("invalid real media response") from error
+        if not isinstance(value, dict) or value.get("id") != ident:
+            raise ProtocolError("unexpected real media response id")
+        if value.get("ok") is not True:
+            raise ServerError("device:" + str(value.get("error", "unknown")))
+        return value
+
+    @staticmethod
+    def _coordinate(name: str, value: int) -> None:
+        if type(value) is not int or not 0 <= value <= 20000:
+            raise ValueError(name + " must be an integer in 0..20000")
+
+    def snapshot(self, timeout: float = 10.0) -> bytes:
+        ident = self._send("snapshot")
+        chunks: dict[int, str] = {}
+        expected = None
+        total = None
+        while True:
+            value = self._response(ident, timeout)
+            if value.get("type") != "snapshot":
+                raise ProtocolError("expected snapshot chunk")
+            count = value.get("chunks")
+            size = value.get("total_bytes")
+            index = value.get("chunk")
+            data = value.get("data")
+            if (
+                type(count) is not int
+                or not 1 <= count <= 10000
+                or type(size) is not int
+                or not 8 <= size <= 16 * 1024 * 1024
+                or type(index) is not int
+                or not 0 <= index < count
+                or not isinstance(data, str)
+            ):
+                raise ProtocolError("invalid snapshot metadata")
+            if expected is None:
+                expected, total = count, size
+            elif expected != count or total != size:
+                raise ProtocolError("inconsistent snapshot chunk metadata")
+            if index in chunks:
+                raise ProtocolError("duplicate snapshot chunk")
+            chunks[index] = data
+            if len(chunks) == expected:
+                break
+        try:
+            image = base64.b64decode("".join(chunks[i] for i in range(expected)), validate=True)
+        except (ValueError, KeyError) as error:
+            raise ProtocolError("invalid snapshot base64") from error
+        if len(image) != total or not image.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise ProtocolError("invalid snapshot bytes")
+        return image
+
+    def tap(self, x: int, y: int, timeout: float = 5.0) -> None:
+        self._coordinate("x", x)
+        self._coordinate("y", y)
+        self._response(self._send("tap", x=x, y=y), timeout)
+
+    def swipe(
+        self,
+        x1: int,
+        y1: int,
+        x2: int,
+        y2: int,
+        duration_ms: int = 300,
+        timeout: float = 8.0,
+    ) -> None:
+        for name, value in (("x1", x1), ("y1", y1), ("x2", x2), ("y2", y2)):
+            self._coordinate(name, value)
+        if type(duration_ms) is not int or not 1 <= duration_ms <= 5000:
+            raise ValueError("duration_ms must be an integer in 1..5000")
+        self._response(
+            self._send(
+                "swipe",
+                x1=x1,
+                y1=y1,
+                x2=x2,
+                y2=y2,
+                duration_ms=duration_ms,
+            ),
+            timeout,
+        )
+
+    def key(self, name: str, timeout: float = 5.0) -> None:
+        if name not in ("back", "home"):
+            raise ValueError("only back/home navigation keys are allowed")
+        self._response(self._send("key", key=name), timeout)
+
+    def launch(self, package: str, timeout: float = 10.0) -> None:
+        if (
+            not isinstance(package, str)
+            or not 1 <= len(package) <= 240
+            or not package.isascii()
+            or not package.replace(".", "").replace("_", "").isalnum()
+            or not package[0].isalnum()
+        ):
+            raise ValueError("invalid package identifier")
+        self._response(self._send("launch", package=package), timeout)
+
+    def close(self) -> None:
+        if not self._closed:
+            self._closed = True
+            self._ws.close()
+
+    def abort(self) -> None:
+        if not self._closed:
+            self._closed = True
+            self._ws.abort()
+
+    def __enter__(self) -> "RealMediaChannel":
         return self
 
     def __exit__(self, *_error: object) -> None:
@@ -395,6 +539,27 @@ class NasClient:
             raise ValueError("scopes must be non-empty and unique")
         if any(scope not in SUPPORTED_SCOPES for scope in requested):
             raise ValueError("only synthetic.relay is available in P1-E1")
+        return self._request_session(device_id, requested, timeout)
+
+    def request_real_session(
+        self,
+        device_id: str,
+        scopes: Iterable[str] = REAL_SCOPES,
+        timeout: float | None = None,
+    ) -> PendingSession:
+        """Request only real capture/ui scopes; never auto-substitutes synthetic."""
+        if isinstance(scopes, str):
+            raise ValueError("scopes must be an iterable of scope strings")
+        requested = tuple(scopes)
+        if not requested or len(set(requested)) != len(requested):
+            raise ValueError("scopes must be non-empty and unique")
+        if any(scope not in REAL_SCOPES for scope in requested):
+            raise ValueError("real session allows only capture.snapshot/ui.action")
+        return self._request_session(device_id, requested, timeout)
+
+    def _request_session(
+        self, device_id: str, requested: tuple[str, ...], timeout: float | None
+    ) -> PendingSession:
         request_id = self._request_id()
         self._send_client(
             {
@@ -463,6 +628,11 @@ class NasClient:
         session_id = session.session_id if isinstance(session, Session) else session
         ws = self._websocket(f"/v1/media?session={session_id}")
         return MediaChannel(ws)
+
+    def open_real_media(self, session: Session | str) -> RealMediaChannel:
+        session_id = session.session_id if isinstance(session, Session) else session
+        ws = self._websocket(f"/v1/media?session={session_id}")
+        return RealMediaChannel(ws)
 
     def _send_client(self, message: dict[str, Any]) -> None:
         if self._ws is None or self._closed_by_user:

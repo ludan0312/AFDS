@@ -22,7 +22,7 @@ class SdkValidation(unittest.TestCase):
             timeout=0.1,
         )
 
-    def test_unimplemented_real_scopes_never_leave_the_sdk(self):
+    def test_request_session_remains_synthetic_only(self):
         for scope in ("capture.stream", "ui.action", "anything-else"):
             with self.subTest(scope=scope), self.assertRaises(ValueError):
                 self.client().request_session("device-sim-01", scopes=[scope])
@@ -34,6 +34,19 @@ class SdkValidation(unittest.TestCase):
             self.client().request_session(
                 "device-sim-01", scopes=["synthetic.relay", "synthetic.relay"]
             )
+
+    def test_real_session_validation_is_separate(self):
+        client = self.client()
+        for scopes in (
+            "capture.snapshot",
+            [],
+            ["synthetic.relay"],
+            ["capture.snapshot", "capture.snapshot"],
+            ["capture.stream"],
+            ["capture.snapshot", "ui.action", "anything-else"],
+        ):
+            with self.subTest(scopes=scopes), self.assertRaises(ValueError):
+                client.request_real_session("device-sim-01", scopes=scopes)
 
     def test_decoder_rejects_bad_envelope_types_and_oversize(self):
         decode = NasClient._decode_control
