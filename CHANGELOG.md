@@ -2,6 +2,13 @@
 
 发布日期：2026-12-23（所有者自验版）。
 
+## 预发布沿革（非正式发布，仅供追溯）
+
+- `0.5.0-dev`（Android versionCode 7）：P1-E2a 合成回显链路、私有 CA mTLS/WSS、自动合成模式、可配置心跳/重连；手机 code7 已替换。
+- `0.5.0-dev`（Android versionCode 8）：P1-E2b 真实 `capture.snapshot`/`ui.action`、逐次 owner 批准、页面可编辑 `blocked_packages` 黑名单；已由 1.0.0 替换。
+- `0.6.0-dev`（Android versionCode 9）：P1-E2c `capture.stream` PNG 帧流、`text`/`enter`、隐私配置页、MCP 适配器候选；已由 1.0.0 替换。
+- 预发布版本及 `-dev` 镜像/候选 ZIP 不属于正式发布时间线；正式发布只有 `1.0.0`（versionCode 10）。旧镜像/部分旧 ZIP 仅保留作回滚，不随签名发布包分发。
+
 ## 新增
 
 - 真实屏幕单帧 `capture.snapshot`、受控 PNG 帧流 `capture.stream`、点击/滑动/返回/主页/回车、文本输入、白名单旁路之外的应用黑名单 `launch`。

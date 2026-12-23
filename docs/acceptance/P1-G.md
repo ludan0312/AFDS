@@ -2,6 +2,8 @@
 
 **状态：本地签名发布包已生成并验证（待所有者最终确认/分发）。**
 
+**预发布沿革：** `0.5.0-dev` code7（E2a 合成链路）、`0.5.0-dev` code8（E2b 截图/输入/黑名单）、`0.6.0-dev` code9（E2c 帧流/文本/隐私配置/MCP）均为候选自验版本，已由 `1.0.0` code10 替换；它们不属于正式发布产物，只有旧镜像保留作回滚。仓库公开配置示例使用 RFC 示例域名 `afds.example.com` 和占位证书路径，不含个人地址/密钥。
+
 - 原创代码许可证：`LicenseRef-MITNC-1.0`（非商业源码许可，非 OSI 开源）；见 [LICENSE](../../LICENSE)。
 - 第三方：`THIRD_PARTY_NOTICES.md` 与 `licenses/` 从 Cargo.lock 元数据/上游许可证文件生成；`sbom.cdx.json`（CycloneDX 1.5）；Python SDK/MCP 仅标准库，无第三方 pip 包。
 - 最终版本 `1.0.0`；Android `versionCode=10`；ZIP `AFDS-1.0.0-arm64.zip`，SHA-256 `2dc2fe1b6306be3697a2507c2ea1a503cd0f9e227bfa7ed21de3ad1c14827b43`；agent SHA-256 `e34e72cf62b5032271cfc8f103dbfcbbe40952b4804483cc4ffba63917598890`。
