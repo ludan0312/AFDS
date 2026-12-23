@@ -608,6 +608,10 @@ enum RealCommand {
         id: u64,
         key: String,
     },
+    Text {
+        id: u64,
+        text: String,
+    },
     Launch {
         id: u64,
         package: String,
@@ -621,6 +625,7 @@ impl RealCommand {
             | Self::Tap { id, .. }
             | Self::Swipe { id, .. }
             | Self::Key { id, .. }
+            | Self::Text { id, .. }
             | Self::Launch { id, .. } => *id,
         }
     }
@@ -724,13 +729,39 @@ async fn real_media(
                     }
                     RealCommand::Key { .. } if !allow_action => Err("forbidden"),
                     RealCommand::Key { key, .. } => {
-                        let code = match key.as_str() { "back" => "4", "home" => "3", _ => "" };
+                        let code = match key.as_str() {
+                            "back" => "4",
+                            "home" => "3",
+                            "enter" => "66",
+                            _ => "",
+                        };
                         if code.is_empty() { Err("invalid") } else {
                             let args = vec!["keyevent".into(), code.into()];
                             match tokio::task::spawn_blocking(move || run_android("input", &args, false)).await {
                                 Ok(Ok(_)) => Ok(None),
                                 _ => Err("action_failed"),
                             }
+                        }
+                    }
+                    RealCommand::Text { .. } if !allow_action => Err("forbidden"),
+                    RealCommand::Text { text, .. }
+                        if text.is_empty()
+                            || text.len() > 2048
+                            || text.chars().any(char::is_control) =>
+                    {
+                        Err("invalid")
+                    }
+                    RealCommand::Text { text, .. } => {
+                        // Android's `input text` command uses %s for spaces.
+                        let encoded = text.replace(' ', "%s");
+                        let args = vec!["text".into(), encoded];
+                        match tokio::task::spawn_blocking(move || {
+                            run_android("input", &args, false)
+                        })
+                        .await
+                        {
+                            Ok(Ok(_)) => Ok(None),
+                            _ => Err("action_failed"),
                         }
                     }
                     RealCommand::Launch { .. } if !allow_action => Err("forbidden"),
@@ -1447,6 +1478,17 @@ mod tests {
             classify_scopes(&[Scope::SyntheticRelay, Scope::UiAction]),
             None
         );
+    }
+
+    #[test]
+    fn real_text_command_is_parsed_and_enter_is_a_navigation_key() {
+        let command: RealCommand =
+            serde_json::from_str(r#"{"id":9,"op":"text","text":"hello world"}"#).unwrap();
+        assert_eq!(command.id(), 9);
+        assert!(matches!(command, RealCommand::Text { text, .. } if text == "hello world"));
+        let key: RealCommand =
+            serde_json::from_str(r#"{"id":10,"op":"key","key":"enter"}"#).unwrap();
+        assert!(matches!(key, RealCommand::Key { key, .. } if key == "enter"));
     }
 
     #[test]

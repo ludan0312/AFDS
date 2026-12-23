@@ -60,7 +60,9 @@ with client.open_real_media(session) as remote:
     remote.launch("com.tencent.mobileqq")             # 手机 blocked_packages 黑名单中的包会被拒绝
     remote.tap(600, 1300)
     remote.swipe(600, 2000, 600, 600, 300)
-    remote.key("back")                                # 仅 back/home
+    remote.key("back")                                # 仅 back/home/enter
+    remote.text("hello world")                        # 新增：文本输入（ASCII 最可靠）
+    remote.key("enter")
 client.stop_session(session)
 ```
 

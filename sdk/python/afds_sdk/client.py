@@ -249,9 +249,17 @@ class RealMediaChannel:
         )
 
     def key(self, name: str, timeout: float = 5.0) -> None:
-        if name not in ("back", "home"):
-            raise ValueError("only back/home navigation keys are allowed")
+        if name not in ("back", "home", "enter"):
+            raise ValueError("only back/home/enter keys are allowed")
         self._response(self._send("key", key=name), timeout)
+
+    def text(self, value: str, timeout: float = 10.0) -> None:
+        """Type printable text into the focused field (no control characters)."""
+        if not isinstance(value, str) or not 1 <= len(value.encode("utf-8")) <= 2048:
+            raise ValueError("text must be 1..2048 UTF-8 bytes")
+        if any(ord(char) < 32 or ord(char) == 127 for char in value):
+            raise ValueError("text must not contain control characters")
+        self._response(self._send("text", text=value), timeout)
 
     def launch(self, package: str, timeout: float = 10.0) -> None:
         if (
