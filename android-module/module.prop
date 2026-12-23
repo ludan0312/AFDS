@@ -1,6 +1,6 @@
 id=afds
 name=Autopilot Flight Director System
-version=0.5.0-dev
-versionCode=8
+version=0.6.0-dev
+versionCode=9
 author=AFDS
-description=P1-E2b 真实采集与受限控制 · 仅本人批准的会话 · 手动停止
+description=P1-E2c 帧流/文本/隐私配置 · 仅本人批准的会话 · 手动停止
