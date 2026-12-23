@@ -2,14 +2,16 @@
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'">
-<title>AFDS 本地演练</title><link rel="stylesheet" href="style.css"><script defer src="app.js"></script></head>
-<body><main><header>AFDS　 /　 P1-A</header>
-<h1>本地授权演练</h1>
-<p>仅演示状态变化。无截图、录像、输入或网络连接。</p>
+<title>AFDS 本地采集验收</title><link rel="stylesheet" href="style.css"><script defer src="app.js"></script></head>
+<body><main><header>AFDS　 /　 P1-B</header>
+<h1>屏幕采集验收</h1>
+<p>批准后，整个屏幕（含通知）将发给本地测试接收端。请勿显示敏感信息。仅在此页测试。</p>
+<div class="track" aria-hidden="true"><i></i></div>
 <section><small>本机状态</small><h2 role="status" id="status">正在核对…</h2>
 <button id="stop">立即停止</button></section>
+<button id="allow" hidden></button>
 <button id="start" hidden>启动空闲服务</button>
 <button id="request" hidden>发起本地演练</button>
 <button id="approve" hidden>仅批准本次演练 · 最长 30 秒</button>
-<p>离开页面将请求停止。心跳中断约 4 秒后演练失效。也可使用模块操作按钮停止。</p>
+<p>只批准当前一次请求。离开页面将请求停止，心跳中断约 4 秒后服务退出。也可用模块操作按钮停止。演练不采集。</p>
 </main></body></html>

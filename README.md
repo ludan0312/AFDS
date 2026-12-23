@@ -1,6 +1,6 @@
 # Autopilot Flight Director System (AFDS)
 
-0.1.0-dev · P1-A 本地生命周期演练已完成目标机验收，测试模块已卸载。首次打开页面前后的意外停止仍待查。无采集、控制、联网或外部授权。详见 [模块说明](docs/module.md) 和 [P1-A 验收](docs/acceptance/P1-A.md)。
+0.2.0-dev · P1-B 已在指定设备上验证前台批准后的 PNG 截图、FIFO H.264 采集和本地解码。开发机以 ADB 接收验收流，无网络服务、AI 连接或 UI 控制。打开页面本身不触发采集。见 [采集说明](docs/media.md) 及 [P1-B 验收记录](docs/acceptance/P1-B.md)。
 
 ## Windows 本地复验
 
@@ -27,6 +27,7 @@ python tools/validate.py tests/fixtures/example.toml
 - [架构与工位](docs/decisions/P1.md)
 - [安全边界](SECURITY.md)
 - [来源与许可证](docs/dependencies.md)
-- [验收与失败记录](docs/acceptance/P1-0.md)
+- [P1-0 验收与失败记录](docs/acceptance/P1-0.md)
+- [P1-A 生命周期验收](docs/acceptance/P1-A.md)
 
 原创代码拟采用 LicenseRef-MITNC-1.0，授权文本尚未核验。本阶段不发布。

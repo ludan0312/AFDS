@@ -11,7 +11,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn check(valid: bool) -> io::Result<()> {
+use super::media::{self, Job};
+pub(super) fn check(valid: bool) -> io::Result<()> {
     if valid {
         Ok(())
     } else {
@@ -30,7 +31,7 @@ fn paths() -> io::Result<(PathBuf, PathBuf)> {
     }
 }
 
-fn verify(path: &Path, mode: u32) -> io::Result<()> {
+pub(super) fn verify(path: &Path, mode: u32) -> io::Result<()> {
     let meta = path.symlink_metadata()?;
     check(
         meta.uid() == 0
@@ -90,6 +91,7 @@ fn serve(dir: &Path, module: &Path) -> io::Result<()> {
     verify(&lock, 0o100600)?;
     lock_exclusive(&file)?;
     check(enabled(module)?)?;
+    media::clear_fifo(dir)?;
     let path = dir.join("control.sock");
     if path.symlink_metadata().is_ok() {
         verify(&path, 0o140600)?;
@@ -102,16 +104,24 @@ fn serve(dir: &Path, module: &Path) -> io::Result<()> {
     let mut state = "idle";
     let mut deadline = Instant::now();
     let mut visible = deadline;
+    let mut job: Option<Job> = None;
     let result = (|| -> io::Result<()> {
         while enabled(module)? {
             let now = Instant::now();
-            if state != "idle" && (now >= deadline || now >= visible) {
+            if (state != "idle" && now >= deadline)
+                || ((job.is_some() || state != "idle") && now >= visible)
+            {
                 break;
+            }
+            if let Some(active) = job.as_mut()
+                && active.tick()?
+            {
+                job = None;
             }
             let (mut conn, _) = match listener.accept() {
                 Ok(c) => c,
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    thread::sleep(Duration::from_millis(40));
+                    thread::sleep(Duration::from_millis(if job.is_some() { 2 } else { 40 }));
                     continue;
                 }
                 Err(e) => return Err(e),
@@ -122,16 +132,37 @@ fn serve(dir: &Path, module: &Path) -> io::Result<()> {
                 continue;
             }
             let now = Instant::now();
-            if state != "idle" && (now >= deadline || now >= visible) {
+            if (state != "idle" && now >= deadline)
+                || ((job.is_some() || state != "idle") && now >= visible)
+            {
                 break;
             }
-            let answer = match buf[0] {
-                b'?' => state,
-                b'v' => {
-                    visible = now + Duration::from_secs(4);
-                    state
+            if matches!(buf[0], b'P' | b'B' | b'V')
+                && state == "idle"
+                && job.is_none()
+                && now < visible
+            {
+                job = Some(Job::pending(dir, conn, buf[0])?);
+                continue;
+            }
+            if buf[0] == b'v' {
+                visible = now + Duration::from_secs(4);
+                if let Some(active) = &job {
+                    conn.write_all(active.prompt().as_bytes())?;
+                    continue;
                 }
-                b'r' if state == "idle" => {
+            }
+            let answer = match buf[0] {
+                b'?' | b'v' => job.as_ref().map_or(state, Job::state),
+                b'!' if job.is_some() => {
+                    let mut id = [0; media::ID_BYTES];
+                    conn.read_exact(&mut id)?;
+                    check(Instant::now() < visible)?;
+                    let active = job.as_mut().unwrap();
+                    active.approve(&id)?;
+                    active.state()
+                }
+                b'r' if state == "idle" && job.is_none() => {
                     state = "pending";
                     deadline = now + Duration::from_secs(30);
                     visible = now + Duration::from_secs(4);
@@ -151,6 +182,7 @@ fn serve(dir: &Path, module: &Path) -> io::Result<()> {
         }
         Ok(())
     })();
+    drop(job);
     drop(listener);
     fs::remove_file(path)?;
     result
@@ -162,6 +194,7 @@ fn cleanup(dir: &Path, base: &Path) -> io::Result<()> {
         verify(&lock, 0o100600)?;
         let file = OpenOptions::new().write(true).open(&lock)?;
         lock_exclusive(&file)?;
+        media::clear_fifo(dir)?;
         let path = dir.join("control.sock");
         if path.try_exists()? {
             verify(&path, 0o140600)?;
@@ -215,6 +248,15 @@ pub fn run() -> io::Result<&'static str> {
 
 fn control(dir: &Path, cmd: &str) -> io::Result<&'static str> {
     let code = match cmd {
+        "receive-png" => b'P',
+        "receive-batch" => b'B',
+        "receive-video" => b'V',
+        x if x.strip_prefix("allow-").is_some_and(|id| {
+            id.len() == media::ID_BYTES && id.bytes().all(|c| c.is_ascii_hexdigit())
+        }) =>
+        {
+            b'!'
+        }
         "status" => b'?',
         "visible" => b'v',
         "request" => b'r',
@@ -233,12 +275,35 @@ fn control(dir: &Path, cmd: &str) -> io::Result<&'static str> {
     let mut stream = UnixStream::connect(path)?;
     timeout(&stream)?;
     stream.write_all(&[code])?;
+    if code == b'!' {
+        stream.write_all(&cmd.as_bytes()[6..])?;
+    }
+    if matches!(code, b'P' | b'B' | b'V') {
+        stream.set_read_timeout(Some(Duration::from_secs(70)))?;
+        let mut header = [0; 4];
+        stream.read_exact(&mut header)?;
+        check(&header == b"AFB1")?;
+        let mut stdout = io::stdout().lock();
+        stdout.write_all(&header)?;
+        stdout.flush()?;
+        io::copy(&mut stream, &mut stdout)?;
+        return Ok("");
+    }
     let mut result = String::new();
-    stream.take(16).read_to_string(&mut result)?;
+    stream.take(64).read_to_string(&mut result)?;
+    if code == b'v' && result.starts_with("ask-") && result.contains(':') {
+        println!("{result}");
+        return Ok("");
+    }
     match result.as_str() {
         "idle" => Ok("idle"),
         "pending" => Ok("pending"),
         "authorized" => Ok("authorized"),
+        "ask-png" => Ok("ask-png"),
+        "ask-batch" => Ok("ask-batch"),
+        "ask-video" => Ok("ask-video"),
+        "capturing" => Ok("capturing"),
+        "recording" => Ok("recording"),
         "stopped" => Ok("stopped"),
         _ => Err(io::ErrorKind::PermissionDenied.into()),
     }

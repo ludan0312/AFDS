@@ -1,5 +1,11 @@
 # 依赖登记
 
+## P1-B 新增
+
+三个本地包版本 0.2.0-dev，Cargo.lock 未引入外部包。设备只调用目标 ROM 自带的 screencap、screenrecord 和 Bionic 接口（新增 mkfifo、prctl、getppid），不复制系统组件。WebUI 与开发脚本未安装额外运行库。OS 随机源使用 /dev/urandom。
+
+验收使用现有 Windows FFmpeg 8.1.2 full build（本机 -L 声明 GPL v3 或后续）与 WSL Ubuntu FFmpeg 8.0.1（GPL 构建），合成测试用 libx264 编码。仅调用本地程序，不链接或分发这些程序或源码。再次分发、镜像包含或编解码专利事项须另行审查。
+
 ## P1-A 新增
 
 本地 afds-agent 0.1.0-dev，无外部 crate。NDK libc flock 使用一个局部 FFI 调用，Linux 与 Android 使用相同接口。WebUI 直接使用管理器提供的接口，无下载脚本或打包的 JS 依赖。Python 标准库生成 ZIP。

@@ -1,6 +1,6 @@
 id=afds
 name=Autopilot Flight Director System
-version=0.1.0-dev
-versionCode=1
+version=0.2.0-dev
+versionCode=2
 author=AFDS
-description=P1-A 本地演练 · 打开 WebUI 查看状态和授权 · 模块操作按钮立即停止 · 无采集、控制或联网
+description=P1-B 本地采集验收 · 仅本人前台批准后采集 · 模块操作按钮停止 · 无控制或联网

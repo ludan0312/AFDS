@@ -8,3 +8,6 @@ h2{margin:.5rem 0 1.5rem}
 button{font:inherit;font-weight:700;color:#092229;background:#77dccb;width:100%;border:0;border-radius:12px;padding:1rem}
 #stop{background:#ffb3a9;color:#410c0a}
 button:disabled{opacity:.55}
+.track{height:16px;background:#253749;border-radius:9px;overflow:hidden}
+.track i{display:block;width:20%;height:100%;background:#77dccb;animation:scan 2s linear infinite alternate}
+@keyframes scan{to{transform:translateX(400%)}}

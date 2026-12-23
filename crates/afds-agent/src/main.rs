@@ -2,12 +2,16 @@
 
 #[cfg(unix)]
 mod local;
+#[cfg(unix)]
+mod media;
 
 #[cfg(unix)]
 fn main() -> std::process::ExitCode {
     match local::run() {
         Ok(state) => {
-            println!("{state}");
+            if !state.is_empty() {
+                println!("{state}");
+            }
             std::process::ExitCode::SUCCESS
         }
         Err(_) => {
