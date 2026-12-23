@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version"],
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "port": {"type": "integer", "minimum": 1, "maximum": 65535, "default": 49157}
+  }
+}

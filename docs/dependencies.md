@@ -1,0 +1,13 @@
+# P1-0 依赖登记
+
+Cargo.lock v4 只有本地 afds-core 与 afds-probe 0.1.0-dev，后者按路径依赖前者。无外部 crate、pip 包、构建脚本或复制的上游源码。原创授权待核验。
+
+|来源|版本与用途|许可及审查边界|
+|---|---|---|
+|rustup 已安装的 Rust、Cargo、目标标准库|1.97.1，MSVC 主机及 aarch64-linux-android|Rust 主体 MIT 或 Apache-2.0。标准库和工具链附带其他声明，见 sysroot/share/doc/rust/COPYRIGHT-library.html 和 licenses。|
+|Google Android SDK 官方包 ndk/27.2.12479018|r27c，Clang 18.0.3、链接器及 llvm-readelf|SDK 条款和组件各自许可，见 NDK 根目录 NOTICE、NOTICE.toolchain。仅作本机构建工具，不打包工具链。|
+|本机 CPython 标准库|3.13.13，tomllib、unittest 等|PSF License 及随附声明，仅主机工具。|
+|Git for Windows|2.54.0.windows.1，本地版本管理|Git 主体 GPL-2.0，未嵌入产品。|
+|本机 MSVC 构建环境|Windows 主机链接，宿主工具集未单独锁版|Microsoft 工具许可，仅本机使用。|
+
+探针动态依赖 Android 平台 libc.so、libdl.so，不打包系统库。动态依赖检查不覆盖静态链接内容。探针仅本地验证，发布前需按最终二进制重新核对标准库、运行库及第三方声明。Tokio、Axum、rustls 和 MCP 等均未引入。
