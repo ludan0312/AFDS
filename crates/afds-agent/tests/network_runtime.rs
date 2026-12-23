@@ -4,6 +4,7 @@ use afds_protocol::{
     Capability, ClientMessage, PROTOCOL_VERSION, Role, Scope, ServerMessage, StopReason,
 };
 use afds_synthetic_pki::{Material, Role as PkiRole, SyntheticPki};
+use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use rustls::{
     ClientConfig, RootCertStore,
@@ -50,6 +51,24 @@ fn cli(root: &Path, command: &str) -> Res<String> {
         return Err(format!("agent {command} failed: {}", output.status));
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+fn cli_args(root: &Path, args: &[&str]) -> Res<String> {
+    let output = Command::new(env!("CARGO_BIN_EXE_afds-agent"))
+        .args(args)
+        .env("AFDS_TEST_ROOT", root)
+        .output()
+        .map_err(string)?;
+    if !output.status.success() {
+        return Err(format!("agent {args:?} failed: {}", output.status));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+fn set_blocklist(root: &Path, values: &[&str]) -> Res<String> {
+    let encoded = base64::engine::general_purpose::STANDARD
+        .encode(serde_json::to_vec(values).map_err(string)?);
+    cli_args(root, &["blocklist-set", &encoded])
 }
 
 async fn wait_status(root: &Path, wanted: impl Fn(&str) -> bool, seconds: u64) -> Res<String> {
@@ -303,6 +322,7 @@ impl TestEnv {
             "server_ca": "custom-root-ca.pem",
             "client_certificate": "custom-client-cert.pem",
             "client_private_key": "custom-client-key.pem",
+            "blocked_packages": ["com.example.blocked"],
             "heartbeat_interval_ms": 500,
             "reconnect": {
                 "enabled": auto_connect,
@@ -1083,9 +1103,8 @@ async fn real_scopes_require_owner_and_real_media_commands_are_scope_checked() -
     {
         return Err(format!("snapshot was not scope-denied: {value}"));
     }
-    // launch with an empty test allowlist must also be forbidden without
-    // spawning anything on the host.
-    let command = br#"{"id":2,"op":"launch","package":"com.example.notallowed"}"#;
+    // A package in the test blocklist is forbidden before spawning anything.
+    let command = br#"{"id":2,"op":"launch","package":"com.example.blocked"}"#;
     media
         .send(Message::Binary(command.as_slice().into()))
         .await
@@ -1098,7 +1117,28 @@ async fn real_scopes_require_owner_and_real_media_commands_are_scope_checked() -
     if value.get("ok") != Some(&serde_json::json!(false))
         || value.get("error") != Some(&serde_json::json!("forbidden"))
     {
-        return Err(format!("non-allowlisted launch was not denied: {value}"));
+        return Err(format!("blocklisted launch was not denied: {value}"));
+    }
+    // The page-editable blocklist hot-applies to the next launch in this live
+    // session without changing the approved scopes/session.
+    assert_eq!(
+        set_blocklist(&root, &["com.tencent.mobileqq"])?,
+        r#"["com.tencent.mobileqq"]"#
+    );
+    let command = br#"{"id":3,"op":"launch","package":"com.tencent.mobileqq"}"#;
+    media
+        .send(Message::Binary(command.as_slice().into()))
+        .await
+        .map_err(string)?;
+    let response = match timeout(Duration::from_secs(3), media.next()).await {
+        Ok(Some(Ok(Message::Binary(data)))) => data,
+        other => return Err(format!("no dynamic blocklist rejection: {other:?}")),
+    };
+    let value: serde_json::Value = serde_json::from_slice(response.as_ref()).map_err(string)?;
+    if value.get("ok") != Some(&serde_json::json!(false))
+        || value.get("error") != Some(&serde_json::json!("forbidden"))
+    {
+        return Err(format!("hot blocklist launch was not denied: {value}"));
     }
     assert_eq!(cli(&root, "net-stop-session")?, "accepted");
     match recv_required(&mut client, 3000).await? {
@@ -1110,5 +1150,58 @@ async fn real_scopes_require_owner_and_real_media_commands_are_scope_checked() -
         other => return Err(format!("expected real session stop, got {other:?}")),
     }
     wait_status(&root, |value| value == "net-online", 3).await?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn page_blocklist_cli_is_validated_atomic_and_persistent() -> Res<()> {
+    let mut env = TestEnv::start().await?;
+    env.start_phone(false)?;
+    let root = &env.root;
+    assert_eq!(
+        cli_args(root, &["blocklist-get"])?,
+        r#"["com.example.blocked"]"#
+    );
+    assert_eq!(
+        set_blocklist(
+            root,
+            &[
+                "com.tencent.mobileqq",
+                "com.example.blocked",
+                "com.tencent.mobileqq"
+            ]
+        )?,
+        r#"["com.example.blocked","com.tencent.mobileqq"]"#
+    );
+    assert_eq!(
+        cli_args(root, &["blocklist-get"])?,
+        r#"["com.example.blocked","com.tencent.mobileqq"]"#
+    );
+    if cli_args(root, &["blocklist-set", "not-base64"]).is_ok() {
+        return Err("invalid blocklist encoding was accepted".into());
+    }
+    let invalid = base64::engine::general_purpose::STANDARD.encode(br#"["bad package;rm"]"#);
+    if cli_args(root, &["blocklist-set", &invalid]).is_ok() {
+        return Err("invalid package name was accepted".into());
+    }
+    let config_path = root.join("afds/network/config.json");
+    let mode = fs::metadata(&config_path)
+        .map_err(string)?
+        .permissions()
+        .mode()
+        & 0o777;
+    if mode != 0o600 {
+        return Err(format!("rewritten config mode is {mode:o}, expected 600"));
+    }
+    let saved: serde_json::Value =
+        serde_json::from_slice(&fs::read(&config_path).map_err(string)?).map_err(string)?;
+    if saved["host"] != "localhost" || saved["identity"] != "phone-main" {
+        return Err(format!("rewrite lost config fields: {saved}"));
+    }
+    if saved["blocked_packages"]
+        != serde_json::json!(["com.example.blocked", "com.tencent.mobileqq"])
+    {
+        return Err(format!("unexpected persisted blocklist: {saved}"));
+    }
     Ok(())
 }

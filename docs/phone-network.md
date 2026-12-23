@@ -17,7 +17,7 @@
 | `auto_connect` | `false` | `true`：`service.sh` 启动 `afds-agent serve` 后无需 WebUI 就主动连接；`false`：手动点“连接 NAS”。手动模式仍要求 WebUI 可见心跳，约 4 秒无心跳会断开 |
 | `auto_approve_synthetic` | `false` | `true`：仅对收到且 scope 精确为 `synthetic.relay` 的合法请求自动发批准，无需逐次点击；`false`：待批准必须本人在 WebUI 二次确认。与自动连接可独立配置 |
 | `heartbeat_interval_ms` | `15000` | 控制连接 WebSocket Ping 间隔，100..300000 ms；下一周期前没收到 Pong 视为断线（所以最坏约两倍间隔检测到） |
-| `allowed_packages` | `[]` | `ui.action` 的 `launch` 可打开的应用包名白名单，最多 64 个；不在表中的包名直接 `forbidden`。个人部署配置只放明确允许的应用包名，**不要提交到仓库**。 |
+| `blocked_packages` | `[]` | `ui.action` 的 `launch` 应用包名**黑名单**，最多 64 个；不在表中的合法包名允许打开。可在 AFDS WebUI“应用黑名单”中逐行手动编辑并保存（原子重写 root-owned `0600` 配置，对新 `launch` 立即生效）。个人配置不入仓库。 |
 | `reconnect.enabled` | `false` | 非主动断开后是否按策略重连 |
 | `reconnect.initial_delay_ms` | `1000` | 首次重连延迟，50..300000 ms；之后指数加倍 |
 | `reconnect.max_delay_ms` | `30000` | 重连延迟上限，必须 ≥ initial 且 ≤300000 ms |
@@ -33,9 +33,9 @@
 
 ## 真实采集与受限控制 scope
 
-手机设备声明/提供 `capture.snapshot` 与 `ui.action` 两个独立真实 scope；`capture.stream` 未实现。客户端可通过 SDK `request_real_session(...)` 请求二者组合。**`auto_approve_synthetic` 只对精确 `synthetic.relay` 生效；真实 scope 永远进入 `net-pending:<id>:r` 由本人二次确认批准，不能配置为自动批准。** 真实批准后状态带 `:r`；允许的操作只有截图、tap/swipe、back/home 导航键和白名单内 `launch`。`allowed_packages` 决定 `launch` 可用包名，默认空；不存在的包、非白名单包、错误 scope 的 snapshot 等回 `forbidden`。命令帧格式见 [协议 v1 的 P1-E2b 扩展](protocol-v1.md#p1-e2b-真机采集与受限控制扩展)。
+手机设备声明/提供 `capture.snapshot` 与 `ui.action` 两个独立真实 scope；`capture.stream` 未实现。客户端可通过 SDK `request_real_session(...)` 请求二者组合。**`auto_approve_synthetic` 只对精确 `synthetic.relay` 生效；真实 scope 永远进入 `net-pending:<id>:r` 由本人二次确认批准，不能配置为自动批准。** 真实批准后状态带 `:r`；允许的操作只有截图、tap/swipe、back/home 导航键和 `launch`。`blocked_packages` 是 `launch` 黑名单，默认空；在 WebUI“应用黑名单”文本框中每行输入一个包名并点“保存黑名单”，页面会校验格式、通过本地 root CLI 原子保存，当前活动真实会话的下一个 `launch` 即生效（也可刷新读取）。黑名单内的包、错误 scope 的 snapshot 等回 `forbidden`；未列入黑名单的任意合法应用都可 `launch`。命令帧格式见 [协议 v1 的 P1-E2b 扩展](protocol-v1.md#p1-e2b-真机采集与受限控制扩展)。
 
-把某个应用（例如 QQ）加入 `allowed_packages` 后仍需本人对每次 `ui.action` 会话批准；它不会让 `service.sh` 或自动模式自行操作应用。真实截图/输入画面可能含敏感内容，手机不写日志/磁盘副本，只经已认证的加密会话发给批准客户端；客户端也必须只在批准的本地范围内使用、不要提交或上传。详细边界/未实现项见协议文档。
+把某个应用加入 `blocked_packages` 只会禁止它被 `launch`；不会限制屏幕已显示的该应用被点击/截图，也不能替代对真实会话的逐次批准。请勿把重要/敏感应用到没有明确授权的客户端；该名单不会让 `service.sh` 或自动模式自行操作应用。真实截图/输入画面可能含敏感内容，手机不写日志/磁盘副本，只经已认证的加密会话发给批准客户端；客户端也必须只在批准的本地范围内使用、不要提交或上传。详细边界/未实现项见协议文档。
 
 ## 重连语义
 

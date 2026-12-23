@@ -16,10 +16,13 @@ use rustls::{
     ClientConfig, RootCertStore,
     pki_types::{CertificateDer, PrivateKeyDer, ServerName, pem::PemObject},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{
     error::Error,
-    io,
+    fs, io,
+    io::Write,
+    os::unix::fs::OpenOptionsExt,
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     thread,
@@ -212,7 +215,7 @@ impl Drop for Controller {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Config {
     schema_version: u16,
@@ -235,10 +238,10 @@ struct Config {
     #[serde(default)]
     reconnect: ReconnectConfig,
     #[serde(default)]
-    allowed_packages: Vec<String>,
+    blocked_packages: Vec<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct ReconnectConfig {
     #[serde(default)]
@@ -328,11 +331,7 @@ fn load_config(network_dir: &Path) -> Result<Config> {
         || config.reconnect.max_delay_ms < config.reconnect.initial_delay_ms
         || config.reconnect.max_delay_ms > 300_000
         || config.reconnect.max_attempts > 10_000
-        || config.allowed_packages.len() > 64
-        || config
-            .allowed_packages
-            .iter()
-            .any(|package| !valid_package(package))
+        || !valid_blocklist(&config.blocked_packages)
     {
         return Err(io::Error::from(io::ErrorKind::InvalidData).into());
     }
@@ -356,6 +355,61 @@ fn valid_package(value: &str) -> bool {
             .as_bytes()
             .first()
             .is_some_and(|byte| byte.is_ascii_alphanumeric())
+}
+
+fn valid_blocklist(values: &[String]) -> bool {
+    values.len() <= 64 && values.iter().all(|value| valid_package(value))
+}
+
+pub fn blocklist_get_json(network_dir: &Path) -> io::Result<String> {
+    let config = load_config(network_dir).map_err(|error| io::Error::other(error.to_string()))?;
+    serde_json::to_string(&config.blocked_packages)
+        .map_err(|error| io::Error::other(error.to_string()))
+}
+
+/// The WebUI calls this through the root-only local CLI after an explicit
+/// owner edit. The config is re-read and validated before an atomic replace.
+pub fn blocklist_set_json(network_dir: &Path, encoded: &str) -> io::Result<String> {
+    if encoded.len() > 64 * 1024 {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    let mut values: Vec<String> =
+        serde_json::from_slice(&bytes).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    if !valid_blocklist(&values) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    values.sort();
+    values.dedup();
+    let mut config =
+        load_config(network_dir).map_err(|error| io::Error::other(error.to_string()))?;
+    config.blocked_packages = values;
+    let data =
+        serde_json::to_vec_pretty(&config).map_err(|error| io::Error::other(error.to_string()))?;
+    let path = network_dir.join("config.json");
+    let temp = network_dir.join("config.json.blocklist.tmp");
+    match fs::remove_file(&temp) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&temp)?;
+    file.write_all(&data)?;
+    file.write_all(b"\n")?;
+    file.sync_all()?;
+    drop(file);
+    fs::set_permissions(&temp, fs::Permissions::from_mode(0o600))?;
+    verify_private_file(&temp)?;
+    fs::rename(&temp, &path)?;
+    load_config(network_dir).map_err(|error| io::Error::other(error.to_string()))?;
+    serde_json::to_string(&config.blocked_packages)
+        .map_err(|error| io::Error::other(error.to_string()))
 }
 
 /// Relative asset paths must be a single file name inside the root-owned
@@ -622,7 +676,7 @@ async fn real_media(
     mut stop: watch::Receiver<bool>,
     allow_snapshot: bool,
     allow_action: bool,
-    allowed_packages: Vec<String>,
+    network_dir: PathBuf,
 ) {
     let (mut sink, mut stream) = ws.split();
     loop {
@@ -680,7 +734,11 @@ async fn real_media(
                         }
                     }
                     RealCommand::Launch { .. } if !allow_action => Err("forbidden"),
-                    RealCommand::Launch { package, .. } if !valid_package(&package) || !allowed_packages.iter().any(|allowed| allowed == &package) => Err("forbidden"),
+                    RealCommand::Launch { package, .. } if !valid_package(&package) => Err("invalid"),
+                    RealCommand::Launch { package, .. }
+                        if load_config(&network_dir).map_or(true, |current| {
+                            current.blocked_packages.iter().any(|blocked| blocked == &package)
+                        }) => Err("forbidden"),
                     RealCommand::Launch { package, .. } => {
                         let args = vec!["-p".into(), package, "-c".into(), "android.intent.category.LAUNCHER".into(), "1".into()];
                         match tokio::task::spawn_blocking(move || run_android("monkey", &args, false)).await {
@@ -738,6 +796,7 @@ where
 async fn run_connection(
     config: &Config,
     tls: &Arc<ClientConfig>,
+    network_dir: &Path,
     state: &SharedState,
     commands: &mut mpsc::UnboundedReceiver<Command>,
     connected: &mut bool,
@@ -876,7 +935,7 @@ async fn run_connection(
                                             stop_rx,
                                             snapshot,
                                             action,
-                                            config.allowed_packages.clone(),
+                                            network_dir.to_path_buf(),
                                         ));
                                     }
                                 }
@@ -1045,7 +1104,16 @@ async fn worker(
     let mut failures = 0u32;
     loop {
         let mut connected = false;
-        match run_connection(&config, &tls, state, &mut commands, &mut connected).await {
+        match run_connection(
+            &config,
+            &tls,
+            &network_dir,
+            state,
+            &mut commands,
+            &mut connected,
+        )
+        .await
+        {
             Ok(()) => return Ok(()),
             Err(error) => {
                 if !config.reconnect.enabled {

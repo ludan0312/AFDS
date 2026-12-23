@@ -80,6 +80,7 @@ function renderNet() {
     ?"真实采集与控制请求：批准后本次会话可获取当前屏幕画面，并执行点击、滑动、返回/主页键及配置允许的打开应用。可能包含敏感内容，只有本次本人授权可用。"
     :"已认证客户端请求建立合成转发会话。批准后只在这次会话内原样回显测试字节，最长 45 秒等待你的决定。离开本页或停止服务都会断开。"):"";
   el("net-allow").textContent=allowArmed?"再次点击确认 · 仅批准本次":(pending&&pending[2]?"仅批准本次真实屏幕与控制":"仅批准本次合成转发");
+  el("net-stop-session").textContent=active&&active[2]?"停止本次真实控制会话":"停止本次合成会话";
 }
 function netSend(word) {
   if(!netWords.test(word))return;
@@ -129,8 +130,62 @@ el("net-allow").onclick=(event)=>{
 };
 el("net-deny").onclick=()=>{const m=/^net-pending:([a-f0-9]{32})(?::r)?$/.exec(netState);if(m)netSend("net-deny-"+m[1]);};
 el("net-stop-session").onclick=()=>netSend("net-stop-session");
+let blockBusy=false, blockSeq=0;
+function blockGet(){
+  if(blockBusy||document.hidden)return;
+  blockBusy=true;
+  const n=++blockSeq,key="afds_block_"+n;
+  const finish=(rc,out)=>{
+    delete window[key];clearTimeout(timer);
+    if(n!==blockSeq)return;
+    blockBusy=false;
+    if(rc!==0){el("blocklist-status").textContent="读取失败";return;}
+    try{
+      const list=JSON.parse(String(out).trim()||"[]");
+      if(!Array.isArray(list)||list.some(p=>typeof p!=="string"))throw Error();
+      el("blocklist-input").value=list.join("\n");
+      el("blocklist-status").textContent="已加载 "+list.length+" 个黑名单包名";
+    }catch{el("blocklist-status").textContent="黑名单格式错误";}
+  };
+  const timer=setTimeout(()=>finish(1,""),3000);
+  window[key]=(rc,out)=>finish(rc,out);
+  try{window.ksu.exec(agent+"blocklist-get","{}",key);}
+  catch{finish(1,"");}
+}
+function blockSave(){
+  if(blockBusy){el("blocklist-status").textContent="正在处理，请稍候";return;}
+  const values=el("blocklist-input").value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+  const list=[...new Set(values)];
+  if(list.length>64||list.some(p=>p.length>240||!/^[A-Za-z0-9_][A-Za-z0-9._]*$/.test(p))){
+    el("blocklist-status").textContent="包名格式错误或超过 64 个";return;
+  }
+  let encoded;
+  try{encoded=btoa(JSON.stringify(list));}
+  catch{el("blocklist-status").textContent="无法编码黑名单";return;}
+  blockBusy=true;
+  const n=++blockSeq,key="afds_block_"+n;
+  const finish=(rc,out)=>{
+    delete window[key];clearTimeout(timer);
+    if(n!==blockSeq)return;
+    blockBusy=false;
+    if(rc!==0){el("blocklist-status").textContent="保存失败（配置、权限或格式不符）";return;}
+    try{
+      const saved=JSON.parse(String(out).trim()||"[]");
+      if(!Array.isArray(saved))throw Error();
+      el("blocklist-input").value=saved.join("\n");
+      el("blocklist-status").textContent="已保存 "+saved.length+" 个黑名单包名 · 对新 launch 立即生效";
+    }catch{el("blocklist-status").textContent="已请求保存";}
+  };
+  const timer=setTimeout(()=>finish(1,""),4000);
+  window[key]=(rc,out)=>finish(rc,out);
+  try{window.ksu.exec(agent+"blocklist-set '"+encoded+"'","{}",key);}
+  catch{finish(1,"");}
+}
+el("blocklist-refresh").onclick=blockGet;
+el("blocklist-save").onclick=blockSave;
 document.addEventListener("visibilitychange",()=>send(document.hidden?"stop":"visible"));
 window.addEventListener("pagehide",()=>send("stop"));
 setInterval(()=>{if(!document.hidden)send("visible");},1000);
 setInterval(netPoll,1000);
 if(!document.hidden)send("visible");
+if(!document.hidden)blockGet();

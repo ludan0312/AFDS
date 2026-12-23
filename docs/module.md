@@ -2,7 +2,7 @@
 
 > **2026-12-23 当前状态：** 模块已是 0.5.0-dev（versionCode 7），在 P1-C 本地能力上新增 P1-E2a 的**仅出站** NAS 合成连接：Android 构建启用 `afds-agent` 的 `network` 特性，WebUI 增加“连接 NAS / 仅批准本次合成转发 / 拒绝 / 停止本次合成会话 / 断开 NAS”，并新增第四个网页资源 `webroot/style.css`。`phone-main` 的证书、私钥、CA 与连接配置只在手机 `/data/adb/afds/network`（root:root 0700，文件 0600），不进入模块 ZIP；未放入该目录时不会联网。`host`、`port`、`server_name`、CA/证书/私钥路径、`auto_connect`、`auto_approve_synthetic`、网络心跳间隔和重连策略的字段见 [手机网络配置](phone-network.md)。默认关闭自动连接/自动批准；**所有者最终部署明确设为开机自动连接并自动批准 `synthetic.relay`，仅手动停止**，不扩展到真实采集/输入。重连建立全新的 mTLS/WSS 控制连接，不恢复旧待批准/会话。真机自动上线、自动批准回显、手动关闭以及手动模式批准/拒绝/停止均已自验；细节和证据见 [P1-E2a 验收记录](acceptance/P1-E2a.md)。下文为 P1-A 当时记录，其中“三个网页资源”“无网络接口”等描述不再是当前完整状态；P1-C 之后待批准提示和时段以当前源码/P1-C 记录为准。
 
-> **P1-E2b 草稿（源码 versionCode 8，未安装）：** 源码新增真实 `capture.snapshot`/`ui.action` 提示与操作、白名单 `allowed_packages`、SDK 真实媒体 API。真实 scope 在 WebUI 显示 `:r` 和敏感内容警告，永不自动批准；`snapshot`/`tap`/`swipe`/`key`/`launch` 只在本人批准的会话执行。当前手机仍是 versionCode 7、服务已停止；E2b 包尚未安装，真机 QQ 验收未开始。见 [P1-E2b 进度](acceptance/P1-E2b.md)。
+> **P1-E2b 草稿（源码 versionCode 8，未安装）：** 源码新增真实 `capture.snapshot`/`ui.action` 提示与操作、WebUI 内可手动编辑的应用黑名单 `blocked_packages`、SDK 真实媒体 API。真实 scope 在 WebUI 显示 `:r` 和敏感内容警告，永不自动批准；`snapshot`/`tap`/`swipe`/`key`/`launch` 只在本人批准的会话执行。黑名单只拦截 `launch`，默认空，页面保存后对新 `launch` 立即生效。当前手机仍是 versionCode 7、服务已停止；E2b 包尚未安装，真机 QQ 验收未开始。见 [P1-E2b 进度](acceptance/P1-E2b.md)。
 
 测试包仅演示本机状态。管理器显示 Autopilot Flight Director System，内部 ID afds。模块仅含元数据、四个脚本、三个网页资源和 ARM64 二进制。没有系统挂载、远程接口、采集或输入实现。
 

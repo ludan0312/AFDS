@@ -11,6 +11,8 @@ button{font:inherit;font-weight:700;color:#092229;background:#77dccb;width:100%;
 #network button{margin-top:.6rem}
 #network h3{margin-bottom:.3rem}
 #network code{color:#77dccb}
+textarea{box-sizing:border-box;width:100%;margin:.4rem 0;padding:.8rem;border:1px solid #36506a;border-radius:12px;background:#152230;color:#eff8ff;font:16px/1.4 Consolas,monospace}
+#blocklist p{font-size:.92rem}
 button:disabled{opacity:.55}
 .track{height:16px;background:#253749;border-radius:9px;overflow:hidden}
 .track i{display:block;width:20%;height:100%;background:#77dccb;animation:scan 2s linear infinite alternate}

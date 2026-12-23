@@ -4,7 +4,7 @@ const document={hidden:false,getElementById:id=>elements[id]??={},addEventListen
 const window={addEventListener:document.addEventListener,ksu:{exec:(s,opts,k)=>calls.push([s,k])}};
 const intervals=[];
 vm.runInNewContext(fs.readFileSync("android-module/webroot/app.js","utf8"),
-  {document,window,setTimeout,clearTimeout,setInterval:f=>intervals.push(f)});
+  {document,window,setTimeout,clearTimeout,btoa:s=>Buffer.from(s,"ascii").toString("base64"),setInterval:f=>intervals.push(f)});
 const poll=intervals[0],netPoll=intervals[1];
 function reply(op,state) {
   const [cmd,key]=calls.shift();
@@ -12,6 +12,11 @@ function reply(op,state) {
   window[key](0,state+"\n");
 }
 reply("visible","idle");
+{
+  const [cmd,key]=calls.shift();
+  assert.ok(cmd.endsWith("afds-agent blocklist-get"));
+  window[key](0,"[]\n");
+}
 assert.equal(elements.request.hidden,false);
 elements.request.onclick(); reply("request","pending");
 assert.equal(elements.approve.hidden,false);

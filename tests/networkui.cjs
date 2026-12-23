@@ -4,7 +4,7 @@ const document={hidden:false,getElementById:id=>elements[id]??={},addEventListen
 const window={addEventListener:document.addEventListener,ksu:{exec:(s,opts,k)=>calls.push([s,k])}};
 const intervals=[];
 vm.runInNewContext(fs.readFileSync("android-module/webroot/app.js","utf8"),
-  {document,window,setTimeout,clearTimeout,setInterval:f=>intervals.push(f)});
+  {document,window,setTimeout,clearTimeout,btoa:s=>Buffer.from(s,"ascii").toString("base64"),setInterval:f=>intervals.push(f)});
 const netPoll=intervals[1];
 function reply(rc,out){
   const [cmd,key]=calls.shift();
@@ -13,6 +13,11 @@ function reply(rc,out){
 function status(value){netPoll();reply(0,value);}
 const auth="a".repeat(32),session="b".repeat(64);
 reply(0,"idle"); // initial local visible heartbeat
+{
+  const [cmd,key]=calls.shift();
+  assert.ok(cmd.endsWith("afds-agent blocklist-get"));
+  window[key](0,"[]\n");
+}
 assert.equal(elements["net-status"].textContent,"NAS 未连接");
 assert.equal(elements["net-connect"].hidden,false);
 elements["net-connect"].onclick();
@@ -69,4 +74,29 @@ assert.equal(elements["net-connect"].hidden,false);
 status("net-pending:bad;echo");
 assert.equal(elements["net-allow"].hidden,true);
 elements["net-allow"].onclick({isTrusted:true});assert.equal(calls.length,0);
+// Real-scope prompts use :r and require a distinct sensitive-content warning.
+status("net-pending:"+auth+":r");
+assert.match(elements["net-consent"].textContent,/真实采集与控制请求/);
+assert.match(elements["net-allow"].textContent,/真实屏幕与控制/);
+elements["net-allow"].onclick({isTrusted:true});
+elements["net-allow"].onclick({isTrusted:true});
+sent=calls.shift();assert.ok(sent[0].endsWith("afds-agent net-allow-"+auth));
+assert.equal(elements["net-status"].textContent.includes(":r"),false);
+window[sent[1]](0,"accepted");reply(0,"net-approving:"+auth+":r");
+assert.match(elements["net-status"].textContent,/真实控制请求/);
+status("net-active:"+session+":r");
+assert.match(elements["net-status"].textContent,/真实屏幕与控制会话进行中/);
+assert.match(elements["net-stop-session"].textContent,/真实控制会话/);
+// The blocklist is edited from the page and sent as a validated JSON base64 arg.
+elements["blocklist-input"].value="com.example.blocked\ncom.tencent.mobileqq\ncom.example.blocked\n";
+elements["blocklist-save"].onclick();
+const save=calls.shift();
+assert.ok(save[0].includes("afds-agent blocklist-set '"));
+assert.deepEqual(JSON.parse(Buffer.from(save[0].split("'")[1],"base64").toString()),["com.example.blocked","com.tencent.mobileqq"]);
+window[save[1]](0,'["com.example.blocked","com.tencent.mobileqq"]\n');
+assert.match(elements["blocklist-status"].textContent,/已保存 2 个黑名单/);
+assert.equal(elements["blocklist-input"].value,"com.example.blocked\ncom.tencent.mobileqq");
+elements["blocklist-input"].value="bad name";
+elements["blocklist-save"].onclick();
+assert.match(elements["blocklist-status"].textContent,/格式错误/);
 console.log("Network UI two-step approval/deny/stop mock PASS");

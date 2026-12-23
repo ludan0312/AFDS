@@ -304,9 +304,24 @@ fn cleanup(dir: &Path, base: &Path) -> io::Result<()> {
 
 pub fn run() -> io::Result<&'static str> {
     let args: Vec<_> = env::args().collect();
+    let (base, module) = paths()?;
+    #[cfg(feature = "network")]
+    {
+        let network_dir = base.join("network");
+        if args.len() == 2 && args[1] == "blocklist-get" {
+            println!("{}", crate::network::blocklist_get_json(&network_dir)?);
+            return Ok("");
+        }
+        if args.len() == 3 && args[1] == "blocklist-set" {
+            println!(
+                "{}",
+                crate::network::blocklist_set_json(&network_dir, &args[2])?
+            );
+            return Ok("");
+        }
+    }
     check(args.len() == 2)?;
     let cmd = args[1].as_str();
-    let (base, module) = paths()?;
     let dir = base.join("runtime");
     let create = cmd == "serve";
     if cmd == "uninstall" && !base.try_exists()? {

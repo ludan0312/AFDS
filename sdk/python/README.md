@@ -57,11 +57,11 @@ pending = client.request_real_session("phone-main")  # 默认 capture.snapshot +
 session = pending.wait(timeout=50)                    # 需所有者在手机 WebUI 二次确认
 with client.open_real_media(session) as remote:
     png = remote.snapshot(timeout=10)                 # 1..16 MiB PNG，分块重组后才返回
-    remote.launch("com.tencent.mobileqq")             # 仅手机 allowed_packages 白名单内
+    remote.launch("com.tencent.mobileqq")             # 手机 blocked_packages 黑名单中的包会被拒绝
     remote.tap(600, 1300)
     remote.swipe(600, 2000, 600, 600, 300)
     remote.key("back")                                # 仅 back/home
 client.stop_session(session)
 ```
 
-真实媒体仍是 `/v1/media?session=...` 的 mTLS/WSS，但二进制消息是手机端解释的 JSON 命令；`synthetic.relay` 仍是原样字节回显、不解析。`RealMediaChannel` 不做自动重试，调用方必须按 `id` 串行等待；超时/错误后需停止会话或重新取得批准，不能重复提交可能非幂等的点击/启动。`snapshot` 是只读的但 SDK 同样不会自动重试。`launch` 仅接受手机 `allowed_packages` 中的包名；`tap/swipe` 不做应用内容识别，也不保证目标页面已加载。真实画面可能含敏感内容：只留在所有者批准的内存/本地，不要写入仓库、日志或上传第三方；SDK 不写媒体文件或遥测。该 SDK 方法只完成客户端部分，真机 QQ 实测须等部署新 NAS/手机包后由所有者窗口授权完成。
+真实媒体仍是 `/v1/media?session=...` 的 mTLS/WSS，但二进制消息是手机端解释的 JSON 命令；`synthetic.relay` 仍是原样字节回显、不解析。`RealMediaChannel` 不做自动重试，调用方必须按 `id` 串行等待；超时/错误后需停止会话或重新取得批准，不能重复提交可能非幂等的点击/启动。`snapshot` 是只读的但 SDK 同样不会自动重试。`launch` 可使用任意合法包名，除非它在手机 WebUI 可手动维护的 `blocked_packages` 黑名单中；黑名单是拒绝列表，不默认限制其它应用。`tap/swipe` 不做应用内容识别，也不保证目标页面已加载。真实画面可能含敏感内容：只留在所有者批准的内存/本地，不要写入仓库、日志或上传第三方；SDK 不写媒体文件或遥测。该 SDK 方法只完成客户端部分，真机 QQ 实测须等部署新 NAS/手机包后由所有者窗口授权完成。
