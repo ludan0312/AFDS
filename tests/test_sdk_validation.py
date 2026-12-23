@@ -42,7 +42,7 @@ class SdkValidation(unittest.TestCase):
             [],
             ["synthetic.relay"],
             ["capture.snapshot", "capture.snapshot"],
-            ["capture.stream"],
+            ["capture.audio"],
             ["capture.snapshot", "ui.action", "anything-else"],
         ):
             with self.subTest(scopes=scopes), self.assertRaises(ValueError):

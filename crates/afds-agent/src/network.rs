@@ -612,6 +612,11 @@ enum RealCommand {
         id: u64,
         text: String,
     },
+    StreamStart {
+        id: u64,
+        frames: u32,
+        interval_ms: u32,
+    },
     Launch {
         id: u64,
         package: String,
@@ -626,6 +631,7 @@ impl RealCommand {
             | Self::Swipe { id, .. }
             | Self::Key { id, .. }
             | Self::Text { id, .. }
+            | Self::StreamStart { id, .. }
             | Self::Launch { id, .. } => *id,
         }
     }
@@ -634,7 +640,11 @@ impl RealCommand {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SessionKind {
     Synthetic,
-    Real { snapshot: bool, action: bool },
+    Real {
+        snapshot: bool,
+        action: bool,
+        stream: bool,
+    },
 }
 
 impl SessionKind {
@@ -648,13 +658,17 @@ fn classify_scopes(scopes: &[Scope]) -> Option<SessionKind> {
         return Some(SessionKind::Synthetic);
     }
     if !scopes.is_empty()
-        && scopes
-            .iter()
-            .all(|scope| matches!(scope, Scope::CaptureSnapshot | Scope::UiAction))
+        && scopes.iter().all(|scope| {
+            matches!(
+                scope,
+                Scope::CaptureSnapshot | Scope::CaptureStream | Scope::UiAction
+            )
+        })
     {
         return Some(SessionKind::Real {
             snapshot: scopes.contains(&Scope::CaptureSnapshot),
             action: scopes.contains(&Scope::UiAction),
+            stream: scopes.contains(&Scope::CaptureStream),
         });
     }
     None
@@ -680,6 +694,7 @@ async fn real_media(
     ws: Ws,
     mut stop: watch::Receiver<bool>,
     allow_snapshot: bool,
+    allow_stream: bool,
     allow_action: bool,
     network_dir: PathBuf,
 ) {
@@ -698,6 +713,87 @@ async fn real_media(
                     }
                 };
                 let id = command.id();
+                if let RealCommand::StreamStart {
+                    frames,
+                    interval_ms,
+                    ..
+                } = &command
+                {
+                    let (frames, interval_ms) = (*frames, *interval_ms);
+                    let invalid = !allow_stream
+                        || frames == 0
+                        || frames > 30
+                        || !(200..=5_000).contains(&interval_ms)
+                        || u64::from(frames.saturating_sub(1)) * u64::from(interval_ms) > 30_000;
+                    if invalid {
+                        let error = serde_json::json!({"id": id, "ok": false, "error": if allow_stream { "invalid" } else { "forbidden" }});
+                        if sink.send(Message::Binary(error.to_string().into_bytes().into())).await.is_err() {
+                            return;
+                        }
+                        continue;
+                    }
+                    let mut sent = 0u32;
+                    let mut failed = false;
+                    for frame in 0..frames {
+                        if *stop.borrow() {
+                            failed = true;
+                            break;
+                        }
+                        let image = match tokio::task::spawn_blocking(|| {
+                            run_android("screencap", &["-p".into()], true)
+                        })
+                        .await
+                        {
+                            Ok(Ok(bytes))
+                                if bytes.len() <= 16 * 1024 * 1024
+                                    && bytes.starts_with(b"\x89PNG\r\n\x1a\n") =>
+                            {
+                                bytes
+                            }
+                            _ => {
+                                let error = serde_json::json!({"id": id, "ok": false, "error": "capture_failed"});
+                                let _ = sink
+                                    .send(Message::Binary(error.to_string().into_bytes().into()))
+                                    .await;
+                                failed = true;
+                                break;
+                            }
+                        };
+                        let encoded = base64::engine::general_purpose::STANDARD.encode(&image);
+                        let chunks: Vec<_> = encoded.as_bytes().chunks(96 * 1024).collect();
+                        let total = chunks.len();
+                        for (index, chunk) in chunks.into_iter().enumerate() {
+                            let response = serde_json::json!({
+                                "id": id, "ok": true, "type": "stream.frame",
+                                "frame": frame, "frames": frames,
+                                "chunk": index, "chunks": total,
+                                "total_bytes": image.len(), "data": String::from_utf8_lossy(chunk)
+                            });
+                            if sink
+                                .send(Message::Binary(response.to_string().into_bytes().into()))
+                                .await
+                                .is_err()
+                            {
+                                return;
+                            }
+                        }
+                        sent += 1;
+                        if frame + 1 < frames {
+                            tokio::time::sleep(Duration::from_millis(u64::from(interval_ms))).await;
+                        }
+                    }
+                    if !failed && sent == frames {
+                        let end = serde_json::json!({"id": id, "ok": true, "type": "stream.end", "frames": sent});
+                        if sink
+                            .send(Message::Binary(end.to_string().into_bytes().into()))
+                            .await
+                            .is_err()
+                        {
+                            return;
+                        }
+                    }
+                    continue;
+                }
                 let result: std::result::Result<Option<Vec<u8>>, &'static str> = match command {
                     RealCommand::Snapshot { .. } if !allow_snapshot => Err("forbidden"),
                     RealCommand::Snapshot { .. } => {
@@ -707,6 +803,7 @@ async fn real_media(
                             _ => Err("capture_failed"),
                         }
                     }
+                    RealCommand::StreamStart { .. } => unreachable!(),
                     RealCommand::Tap { .. } if !allow_action => Err("forbidden"),
                     RealCommand::Tap { x, y, .. } if x > 20_000 || y > 20_000 => Err("invalid"),
                     RealCommand::Tap { x, y, .. } => {
@@ -840,6 +937,7 @@ async fn run_connection(
             capabilities: vec![
                 Capability::SyntheticRelay,
                 Capability::CaptureSnapshot,
+                Capability::CaptureStream,
                 Capability::UiAction,
             ],
         }
@@ -960,11 +1058,16 @@ async fn run_connection(
                                     SessionKind::Synthetic => {
                                         tokio::spawn(echo_media(media, stop_rx));
                                     }
-                                    SessionKind::Real { snapshot, action } => {
+                                    SessionKind::Real {
+                                        snapshot,
+                                        action,
+                                        stream,
+                                    } => {
                                         tokio::spawn(real_media(
                                             media,
                                             stop_rx,
                                             snapshot,
+                                            stream,
                                             action,
                                             network_dir.to_path_buf(),
                                         ));
@@ -1465,6 +1568,7 @@ mod tests {
             Some(SessionKind::Real {
                 snapshot: true,
                 action: true,
+                stream: false,
             })
         );
         assert_eq!(
@@ -1472,6 +1576,15 @@ mod tests {
             Some(SessionKind::Real {
                 snapshot: false,
                 action: true,
+                stream: false,
+            })
+        );
+        assert_eq!(
+            classify_scopes(&[Scope::CaptureStream]),
+            Some(SessionKind::Real {
+                snapshot: false,
+                action: false,
+                stream: true,
             })
         );
         assert_eq!(
@@ -1489,6 +1602,17 @@ mod tests {
         let key: RealCommand =
             serde_json::from_str(r#"{"id":10,"op":"key","key":"enter"}"#).unwrap();
         assert!(matches!(key, RealCommand::Key { key, .. } if key == "enter"));
+        let stream: RealCommand =
+            serde_json::from_str(r#"{"id":11,"op":"stream_start","frames":3,"interval_ms":250}"#)
+                .unwrap();
+        assert!(matches!(
+            stream,
+            RealCommand::StreamStart {
+                frames: 3,
+                interval_ms: 250,
+                ..
+            }
+        ));
     }
 
     #[test]

@@ -531,6 +531,7 @@ async fn wait_device_online(ws: &mut Ws) -> Res<()> {
                             == [
                                 Capability::SyntheticRelay,
                                 Capability::CaptureSnapshot,
+                                Capability::CaptureStream,
                                 Capability::UiAction,
                             ]
                 }) =>

@@ -2,7 +2,7 @@
 
 `PROTOCOL_VERSION = 1`，版本 0.4.0-dev。该协议只用于本机回环的合成设备与合成客户端；真实手机、真实 NAS、真实采集与输入尚未接入。参考实现是 [afds-protocol](../crates/afds-protocol) 与 [afds-nas](../crates/afds-nas)。
 
-> **P1-E2b 扩展（源码已实现，等待可用手机窗口后安装/部署验收）。** 本页前半保留 P1-D 合成范围说明；其后 E2b 新增 `capture.snapshot`、`ui.action` 两个能力/scope（`capture.stream` 仍未实现），设备声明能力后 client 可请求对应 scope，服务端按设备声明的能力校验。真实 scope **不会**被自动批准；必须由本人在 WebUI 对带 `:r` 标记的待批准请求二次确认。批准后复用同一 `/v1/media` 二进制 opaque relay，手机把客户端的小型 JSON 命令解释为有限的截图/输入操作。详细命令见文末 "P1-E2b 真机采集与受限控制扩展"。
+> **P1-E2b 扩展（versionCode 8 已真机自验）；后续扩展为源码，尚未部署/安装。** 本页前半保留 P1-D 合成范围说明；E2b 已部署 `capture.snapshot`、`ui.action`，后续工作区新增 `capture.stream`、`text`、`enter`（E2c 草稿，未安装）。设备声明能力后 client 可请求对应 scope，服务端按设备声明的能力校验。真实 scope **不会**被自动批准；必须由本人在 WebUI 对带 `:r` 标记的待批准请求二次确认。批准后复用同一 `/v1/media` 二进制 opaque relay，手机把客户端的中型 JSON 命令解释为有限的截图/流/输入操作。详细命令见文末。
 
 ## 传输与边界
 
@@ -95,12 +95,14 @@ JSON 对象必须包含整数 `v`（必须为 1）、字符串 `type` 和该类�
 {"id":3,"op":"swipe","x1":600,"y1":2000,"x2":600,"y2":600,"duration_ms":300}
 {"id":4,"op":"key","key":"back"}
 {"id":5,"op":"launch","package":"com.tencent.mobileqq"}
+{"id":6,"op":"stream_start","frames":5,"interval_ms":500}
 ```
 
 - `snapshot` 需要 `capture.snapshot` scope；手机运行系统 `screencap -p`，返回 PNG（1..16 MiB）。因单帧上限，手机把标准 Base64 切成不超过 96 KiB 原文字节的块，发送若干二进制 JSON 帧：`{"id":N,"ok":true,"type":"snapshot","chunk":0,"chunks":K,"total_bytes":S,"data":"<base64>"}`。客户端按 `chunk` 重组、校验 PNG 签名与 `total_bytes`。图像可能含敏感内容，只放在批准会话内存/所有者本地，不写 repo、NAS 日志或手机状态日志。
 - `ui.action` 允许：`tap`（坐标 0..20000）；`swipe`（四点 0..20000，`duration_ms` 1..5000）；`key` 仅 `back`（KEYCODE_BACK）或 `home`（KEYCODE_HOME）；`launch` 可打开任意合法包名，但若包名在手机私有 `blocked_packages` 黑名单中则返回 `forbidden`。黑名单默认空，可在 AFDS WebUI 页面内手动编辑保存（配置字段见 [手机网络配置](phone-network.md)）；保存后同一活动会话的下一次 `launch` 立即读取生效，不改变已批准 scope，也不能解除当前会话。
 - 尚未部署的后续工作区补充了 `key` 的 `enter`（KEYCODE_ENTER）与 `text`（`{"id":N,"op":"text","text":"hello world"}`）。文本限 1..2048 UTF-8 字节、不能含控制字符（无换行/制表符）；手机经 `/system/bin/input text` 注入，空格按系统命令约定编码为 `%s`，输入目标是当前焦点。Android 的 `input text` 对非 ASCII/输入法的支持受系统版本限制（ASCII 最可靠），需要搜索时须先由坐标点击聚焦输入框，再 `text`+`enter`。该扩展需新手机版本安装后才生效，已部署 versionCode 8 尚不认识 `text`。
+- 后续工作区新增 `capture.stream`：`stream_start` 需要该 scope，`frames` 1..30、`interval_ms` 200..5000、总跨度 `(frames-1)*interval_ms` ≤30000ms。手机在每个间隔经系统 `screencap -p` 抓一帧 PNG（≤16 MiB）并按与 snapshot 相同的 Base64 分块发送，帧头 `{"id":N,"ok":true,"type":"stream.frame","frame":i,"frames":K,"chunk":c,"chunks":C,"total_bytes":S,"data":"..."}`，最末 `{"id":N,"ok":true,"type":"stream.end","frames":K}`；SDK 的 `RealMediaChannel.stream(frames, interval_ms)` 会按帧重组并校验每一张 PNG。它是受控的屏幕连拍/低帧率帧流，不是 H264 硬件编码视频，无音频。停止会话会在至多一个间隔内中断未完成流；捕获错误返回 `capture_failed`。
 - 每个成功动作/拒绝/错误回一个二进制 JSON，例如 `{"id":2,"ok":true}` 或 `{"id":2,"ok":false,"error":"forbidden"}`。错误词包括 `forbidden`、`invalid`、`capture_failed`、`action_failed`。命令按收到顺序处理，客户端必须串行等待对应 id；SDK `RealMediaChannel` 不自动重试任何动作，避免重复点击/启动。
 - 手机端在真实会话中调用 `/system/bin/screencap`、`/system/bin/input`、`/system/bin/monkey`；不接受文本、任意 shell、任意路径、坐标注入或包名注入。黑名单在 root-owned `config.json`，默认空；WebUI 通过 root-only 本地 CLI `blocklist-get` / `blocklist-set <base64 JSON>` 读取/原子写入，页面限制每行一个包名、最多 64 个，手机/CLI 再校验 ASCII 包名格式与文件权限。**这是黑名单而非白名单：不在名单内的合法包名都允许 `launch`，所以批准真实 `ui.action` 会话等价于允许打开手机任意应用并操作当前屏幕，必须逐次本人确认。**
 
-**边界：** 已部署的 E2b versionCode 8 只做单张 PNG 截图、点击/滑动/back/home/launch 与白名单旁的黑名单；`capture.stream`、音频、剪贴板、任意应用枚举/文件访问、长按/多指手势、shell 仍不在该部署版本。后续工作区已增加上述 `text`/`enter`，但仍需重建、安装与真机测试。真实 scope 不因 `auto_connect`/`auto_approve_synthetic` 自动授权；AUTOMATION/验收只可调用与同等本地批准路径，不能绕过。
+**边界：** 已部署的 E2b versionCode 8 只做单张 PNG 截图、点击/滑动/back/home/launch 与黑名单；`capture.stream`、音频、剪贴板、任意应用枚举/文件访问、长按/多指手势、shell 仍不在该部署版本。后续工作区已增加上述 `text`/`enter`/`capture.stream`（受控 PNG 帧流），但仍需重建、安装与真机测试。真实 scope 不因 `auto_connect`/`auto_approve_synthetic` 自动授权；AUTOMATION/验收只可调用与同等本地批准路径，不能绕过。

@@ -68,7 +68,7 @@ async fn status_request_approval_and_bound_media_relay() {
     // not deserialize, so no capture or input authority can be requested.
     support::send_raw(
         &mut client,
-        r#"{"v":1,"type":"session.request","request_id":"scope-real","device_id":"device-sim-01","scopes":["capture.stream"]}"#,
+        r#"{"v":1,"type":"session.request","request_id":"scope-real","device_id":"device-sim-01","scopes":["capture.audio"]}"#,
     )
     .await
     .unwrap();

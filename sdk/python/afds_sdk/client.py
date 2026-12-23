@@ -25,7 +25,7 @@ PROTOCOL_VERSION = 1
 MAX_CONTROL_BYTES = 16 * 1024
 MAX_MEDIA_BYTES = MAX_MESSAGE_BYTES
 SUPPORTED_SCOPES = ("synthetic.relay",)
-REAL_SCOPES = ("capture.snapshot", "ui.action")
+REAL_SCOPES = ("capture.snapshot", "capture.stream", "ui.action")
 DEFAULT_SESSION_WAIT = 50.0
 
 
@@ -222,6 +222,67 @@ class RealMediaChannel:
         self._coordinate("x", x)
         self._coordinate("y", y)
         self._response(self._send("tap", x=x, y=y), timeout)
+
+    def stream(
+        self, frames: int = 5, interval_ms: int = 500, timeout: float = 30.0
+    ) -> list[bytes]:
+        """Capture a bounded sequence of PNG screen frames over the approved channel."""
+        if type(frames) is not int or not 1 <= frames <= 30:
+            raise ValueError("frames must be an integer in 1..30")
+        if type(interval_ms) is not int or not 200 <= interval_ms <= 5000:
+            raise ValueError("interval_ms must be an integer in 200..5000")
+        if (frames - 1) * interval_ms > 30000:
+            raise ValueError("stream span exceeds 30000 ms")
+        ident = self._send("stream_start", frames=frames, interval_ms=interval_ms)
+        parts: dict[int, dict[str, Any]] = {}
+        images: dict[int, bytes] = {}
+        while True:
+            value = self._response(ident, timeout)
+            kind = value.get("type")
+            if kind == "stream.end":
+                count = value.get("frames")
+                if count != frames or sorted(images) != list(range(frames)):
+                    raise ProtocolError("incomplete stream")
+                return [images[index] for index in range(frames)]
+            if kind != "stream.frame":
+                raise ProtocolError("unexpected stream frame type")
+            index = value.get("frame")
+            if type(index) is not int or not 0 <= index < frames:
+                raise ProtocolError("invalid stream frame index")
+            if index in images:
+                continue
+            state = parts.setdefault(index, {"parts": {}, "expected": None, "total": None})
+            count = value.get("chunks")
+            size = value.get("total_bytes")
+            chunk = value.get("chunk")
+            data = value.get("data")
+            if (
+                type(count) is not int
+                or not 1 <= count <= 10000
+                or type(size) is not int
+                or not 8 <= size <= 16 * 1024 * 1024
+                or type(chunk) is not int
+                or not 0 <= chunk < count
+                or not isinstance(data, str)
+            ):
+                raise ProtocolError("invalid stream frame metadata")
+            if state["expected"] is None:
+                state["expected"], state["total"] = count, size
+            elif state["expected"] != count or state["total"] != size:
+                raise ProtocolError("inconsistent stream frame metadata")
+            if chunk in state["parts"]:
+                raise ProtocolError("duplicate stream chunk")
+            state["parts"][chunk] = data
+            if len(state["parts"]) == count:
+                try:
+                    image = base64.b64decode(
+                        "".join(state["parts"][i] for i in range(count)), validate=True
+                    )
+                except (ValueError, KeyError) as error:
+                    raise ProtocolError("invalid stream base64") from error
+                if len(image) != size or not image.startswith(b"\x89PNG\r\n\x1a\n"):
+                    raise ProtocolError("invalid stream frame bytes")
+                images[index] = image
 
     def swipe(
         self,

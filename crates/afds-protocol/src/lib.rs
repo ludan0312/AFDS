@@ -30,6 +30,8 @@ pub enum Capability {
     SyntheticRelay,
     #[serde(rename = "capture.snapshot")]
     CaptureSnapshot,
+    #[serde(rename = "capture.stream")]
+    CaptureStream,
     #[serde(rename = "ui.action")]
     UiAction,
 }
@@ -41,6 +43,8 @@ pub enum Scope {
     SyntheticRelay,
     #[serde(rename = "capture.snapshot")]
     CaptureSnapshot,
+    #[serde(rename = "capture.stream")]
+    CaptureStream,
     #[serde(rename = "ui.action")]
     UiAction,
 }
@@ -50,6 +54,7 @@ impl Scope {
         match self {
             Self::SyntheticRelay => Capability::SyntheticRelay,
             Self::CaptureSnapshot => Capability::CaptureSnapshot,
+            Self::CaptureStream => Capability::CaptureStream,
             Self::UiAction => Capability::UiAction,
         }
     }
@@ -693,7 +698,7 @@ mod tests {
             r#"{"v":1,"type":"capture.snapshot"}"#,
             r#"{"v":1,"type":"hello","v":1}"#,
             r#"{"v":true,"type":"hello"}"#,
-            r#"{"v":1,"type":"session.request","request_id":"a","device_id":"device-1","scopes":["capture.stream"]}"#,
+            r#"{"v":1,"type":"session.request","request_id":"a","device_id":"device-1","scopes":["capture.audio"]}"#,
             r#"{"v":1,"type":"session.request","request_id":"bad id","device_id":"device-1","scopes":["synthetic.relay"]}"#,
             r#"{"v":1,"type":"session.request","request_id":"a","device_id":"Device-1","scopes":["synthetic.relay"]}"#,
             r#"{"v":1,"type":"session.request","request_id":"a","device_id":"device-1","scopes":["synthetic.relay","synthetic.relay"]}"#,
