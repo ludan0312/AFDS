@@ -128,8 +128,16 @@ def make(args: argparse.Namespace) -> int:
     if args.nas_image:
         out = release / f"AFDS-{version}-nas-image.tar.gz"
         if not out.exists():
-            with open(out, "wb") as stream:
-                subprocess.run(["docker", "save", args.nas_image], stdout=stream, check=True)
+            saved = subprocess.Popen(["docker", "save", args.nas_image], stdout=subprocess.PIPE)
+            assert saved.stdout is not None
+            with open(out, "wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0, compresslevel=6) as gz:
+                while True:
+                    block = saved.stdout.read(1024 * 1024)
+                    if not block:
+                        break
+                    gz.write(block)
+            if saved.wait() != 0:
+                raise SystemExit("docker save failed")
     archive = release / f"AFDS-{version}-release.tar.gz"
     with open(archive, "wb") as raw:
         with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as gz:

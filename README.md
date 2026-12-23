@@ -54,4 +54,4 @@ P1-D 正式镜像是非 Root 多阶段构建，基础镜像按摘要固定；普
 - P1-C 的本地固定 60 步测试仍保留：仅自有前台测试页、本人逐次批准、一次操作在途、无远程接口。采集与控制互斥，退出/心跳失效后不自动恢复。见 [受限操作说明](docs/control.md)。
 - [基础 Schema](protocol/schemas/bootstrap.json) 仍只约束离线 TOML 示例，不是 NAS 配置或生产配置验证器；P1-D 的严格 JSON 配置在 [nas.md](docs/nas.md) 中说明。
 
-原创代码拟采用 LicenseRef-MITNC-1.0，正式发布前仍须核验原文与适用性。第三方运行依赖及许可证见 [登记表](docs/dependencies.md)；本阶段不发布。
+原创代码采用 `LicenseRef-MITNC-1.0`（[许可证原文](LICENSE)；非商业源码许可，非 OSI 开源，商业用途需另行书面授权）。第三方运行依赖及许可证见 [登记表](docs/dependencies.md) 与发布包内 `THIRD_PARTY_NOTICES.md`/`licenses/`。正式版本为 **1.0.0**，签名发布包/校验清单在 `dist/release/AFDS-1.0.0/`（不入 git，构建可复现），包含 `capture.stream` PNG 帧流、文本输入、MCP 适配器、隐私配置与最终加固；详见 [P1-G](docs/acceptance/P1-G.md)。
