@@ -1,57 +1,157 @@
-# Autopilot Flight Director System (AFDS)
+# AFDS · 让你授权的 AI 安全地看屏幕、动手机
 
-Android 模块 0.5.0-dev · P1-E2a（真机自验完成，待所有者确认）；Python SDK 0.1.0-dev · P1-E1（已确认）；已部署到所有者 Unraid 的 NAS 镜像 0.4.0-dev · P1-D（已确认）。当前源码工作区 crates 为 0.5.0-dev。
+**Autopilot Flight Director System** 是一套“手机远程助手”：
 
-**当前边界：** P1-D 在本机回环以合成身份验证 Rust NAS 服务、TLS 1.3 mTLS、显式叶子证书允许列表、撤销/轮换、重启失效、有界合成媒体转发和非 Root 容器；所有者随后授权在自有 Unraid 部署该镜像并配置公网转发。P1-E1 新增纯标准库 Python SDK。P1-E2a 为 Android 模块加入**仅出站**的 NAS 链接，使用私有 CA/mTLS 和 `phone-main` 身份，只有 `synthetic.relay` 合成回显。默认配置手动连接并逐请求批准；**所有者明确要求最终部署采用自动模式**：`auto_connect=true` 开机自动连接，`auto_approve_synthetic=true` 自动批准合成回显，直到本人手动停止（停止服务、断开 NAS 或停止会话）。该长期授权仅限合成回显，不采集屏幕、不录音、不注入输入。**P1-E2b 已部署并真机自验有限的真实截图/点击/滑动/导航/打开应用；尚无 `capture.stream`、音频、文本输入、MCP、公网加固验收或通用 AI 代理远程操作。** 所有者自行配置的公网入口不属于 P1-F/G 安全验收。
+- 手机通过私有 CA/mTLS 主动连接你自己的 NAS，不开放手机监听端口。
+- 经过你本人在手机上逐次批准后，AI 可以截屏、取一段有界帧流、点按、滑动、返回/主页、输入文本、打开指定应用。
+- NAS 只做加密转发，不解码、不记录屏幕内容；AI 通过 Python SDK 或 MCP 使用这些能力。
+- **真实控制永远需要你在手机上批准**；自动批准只适用于 `synthetic.relay` 合成回显测试，不适用于真实屏幕或输入。
 
-> **P1-E2b 真机自验完成（待所有者最终确认）：** 源码与已部署的 NAS/手机已新增真实 `capture.snapshot` / `ui.action` scope、有限截图/点击/滑动/返回/主页/打开应用、WebUI 内可手动编辑的应用黑名单 `blocked_packages`、SDK `request_real_session`/`open_real_media` 与真实 scope 手动批准界面。真机已通过该接口打开 QQ、进入“我的空间 → 说说”并查看最新说说；没有把 QQ 内容写入仓库。**真实 scope 永不自动批准**，`auto_approve_synthetic` 仅适用于精确 `synthetic.relay`；`capture.stream`、文本输入、任意 shell 均未实现。详见 [P1-E2b 自验记录](docs/acceptance/P1-E2b.md)。
+![AFDS 工作方式](docs/images/overview.svg)
 
-## 先读这些
+> 当前正式版本：**1.0.0**（Android versionCode 10）。这是所有者自验版；详见 [CHANGELOG](CHANGELOG.md) 和 [P1-G 发布记录](docs/acceptance/P1-G.md)。
 
-- [P1-D 本地 NAS 底座与运行方式](docs/nas.md)
-- [P1-D v1 线协议](docs/protocol-v1.md)
-- [P1-D 威胁模型](docs/threat-model-P1-D.md)
-- [P1-D 验收记录（所有者已确认）](docs/acceptance/P1-D.md)
-- [P1-E1 Python SDK 与本地闭环验收记录](docs/acceptance/P1-E1.md)
-- [P1-E2a 手机出站接入与真机自验记录（待所有者确认）](docs/acceptance/P1-E2a.md)
-- [手机端网络配置：地址、端口、CA/证书、心跳、重连与自动模式](docs/phone-network.md)
-- [Python SDK 用法与边界](sdk/python/README.md)
-- [架构与已批准 D01–D08](docs/decisions/P1.md)
-- [安全边界](SECURITY.md)
-- [依赖、许可证与 RustSec 审查](docs/dependencies.md)
-- 历史：[P1-0](docs/acceptance/P1-0.md)、[P1-A](docs/acceptance/P1-A.md)、[P1-B](docs/acceptance/P1-B.md)、[P1-C](docs/acceptance/P1-C.md)；[受限操作](docs/control.md)、[采集约定](docs/media.md)、[模块历史说明](docs/module.md)
+## 你能用它做什么
 
-## 构建与本地验证
+- 让 AI 打开手机上的 QQ、设置等应用，按你的目标读屏、点按、滚动、搜索、填写非敏感文本。
+- 通过 MCP 把手机操作能力提供给支持 MCP 的通用 AI 客户端；AI 每一步都只能使用你已批准的当前会话。
+- 在 WebUI 中设置：
+  - **应用黑名单**：禁止真实 `launch` 打开指定包名
+  - **截图隐私名单**：某应用在前台时拒绝 snapshot / stream
+  - **是否允许真实文本输入**
 
-Windows 主机沿用 Rust 1.97.1 MSVC、Python 3.13、Node 24 和 Android SDK。主机级检查（不连接手机，会写 `target/`）：
+## 你需要准备的
 
-```powershell
-python tools/verify.py
-python tools/validate.py tests/fixtures/example.toml
+1. 一台已 Root、支持 KernelSU / 同类模块管理器 WebUI 的 Android 手机
+2. 一台运行 Docker 的 NAS / Linux 主机（示例部署在 Unraid）
+3. 私有 CA、NAS 服务器证书、手机客户端证书和 AI 客户端证书
+4. 一个支持 MCP 的 AI 客户端（或者直接使用 Python SDK）
+
+> 证书、私钥和真实服务器地址是**每套部署私有**的，不在 GitHub 仓库里。仓库里的 `afds.example.com`、`/path/to/...` 都是占位符。
+
+## 快速开始
+
+### 1. 启动 NAS
+
+从签名发布包中取出 `AFDS-1.0.0-nas-image.tar.gz`，导入后启动（按你的路径替换挂载目录）：
+
+```bash
+gzip -dc AFDS-1.0.0-nas-image.tar.gz | docker load
+docker run -d --name afds-nas --restart unless-stopped \
+  --user 65532:65532 --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777 \
+  --memory 128m --cpus 0.5 --pids-limit 64 \
+  -v /your/afds/config:/etc/afds:ro \
+  -v /your/afds/logs:/var/log/afds \
+  -p 49157:49157 afds-nas:1.0.0
 ```
 
-Android 模块本地重建沿用 WSL Ubuntu Root 的隔离临时目录，`--features network` 只用于 Android 目标，生成 `dist/AFDS-0.5.0-dev-arm64.zip`。这个包不是 P1-C 已真机验证的 0.3.0 包，也不是没有网络功能的 0.4.0-dev 包；`x86_64-unknown-linux-musl` 的旧本地模拟构建仍不启用网络特性：
+`config` 目录需要放 NAS 的服务证书、私钥和身份策略。配置字段与最小示例见 [NAS 文档](docs/nas.md)。
 
-```powershell
-python tools/module.py
+### 2. 安装手机模块
+
+1. 在模块管理器里安装 `AFDS-1.0.0-arm64.zip`，重启手机。
+2. 把手机证书（CA、客户端证书、私钥）和 `config.json` 放入手机 `/data/adb/afds/network/`，保持 `root:root`，目录 `0700`、文件 `0600`。
+3. 打开模块 WebUI，可在页面里查看连接状态、批准真实请求、设置应用黑名单和隐私配置。
+
+最小配置示例（所有地址/证书都是占位符）：
+
+```json
+{
+  "schema_version": 1,
+  "identity": "phone-main",
+  "host": "afds.example.com",
+  "port": 49157,
+  "server_name": "afds.example.com",
+  "server_ca": "server-ca.pem",
+  "client_certificate": "device-chain.pem",
+  "client_private_key": "device-key.pem",
+  "auto_connect": true,
+  "auto_approve_synthetic": false,
+  "heartbeat_interval_ms": 15000,
+  "blocked_packages": [],
+  "privacy": { "private_packages": [], "allow_text_input": true },
+  "reconnect": { "enabled": true, "initial_delay_ms": 1000, "max_delay_ms": 30000, "max_attempts": 0 }
+}
 ```
 
-Linux 合成集成测试（需要可用的 Linux Rust 1.97.1 目标；本项目用固定 Rust 镜像运行）：
+完整字段（心跳、退避、自动合成批准、`blocked_packages`、`privacy`）见 [手机网络配置](docs/phone-network.md)。
 
-```text
-cargo test --locked -p afds-protocol -p afds-nas
-cargo test --locked -p afds-agent --features network
+### 3. 让通用 AI 使用手机（MCP）
+
+复制 [MCP 配置示例](deploy/mcp-config.example.json) 到本机受限文件（不要提交到 GitHub），填好你的服务器地址和证书路径，然后：
+
+```bash
+AFDS_MCP_CONFIG=/your/mcp-config.json \
+PYTHONPATH=sdk/python \
+python -m afds_sdk.mcp
 ```
 
-P1-D 正式镜像是非 Root 多阶段构建，基础镜像按摘要固定；普通和可复验确定性导出命令见 [Docker 构建](docs/nas.md#构建)。没有向任何 registry 推送镜像。
+支持 MCP 的客户端会看到：`afds_device_status`、`afds_real_session_start/end`、`afds_snapshot`、`afds_stream`、`afds_act`。**开始真实会话后，手机 WebUI 会弹出待批准请求，需要你本人确认。**
 
-## 能力与配置
+不知道怎么让 AI 用？把 [AFDS Skill](skills/afds/SKILL.md) 放进 AI 的技能目录，或把 [创建技能提示词](skills/README.md) 交给它。
 
-- P1-D 默认仅 Linux 容器或本机回环，合成 `device`/`client` 身份由显式 SHA-256 叶子证书 pin 映射；不同身份/角色/会话不能拼线，撤销重载关闭活动会话，重启不恢复授权。只实现 `device.status`、`session.request`、`session.decide`、`session.stop` 与 `synthetic.relay`；`capture.*`、`ui.action` 不在 v1。
-- P1-E1 Python SDK 只依赖 3.13 标准库（TLS 经标准库 `ssl`/OpenSSL），同步单线程，不自动重试非幂等操作，`reconnect()` 不恢复旧授权。SDK 与测试不接受真实 scope；≥100 次重连与 ≥100 次重放、旧授权恢复/误执行为零的实测见 [P1-E1 记录](docs/acceptance/P1-E1.md)。
-- P1-E2a Android 模块保留 P1-A/B/C 本地能力，并新增 `phone-main` 私有证书 mTLS + TLS 1.3 WSS 出站控制/媒体连接。`host`、`port`、`server_name`、`server_ca`、`client_certificate`、`client_private_key`、`auto_connect`、`auto_approve_synthetic`、`heartbeat_interval_ms` 与 `reconnect` 策略全部在设备 `/data/adb/afds/network/config.json` 配置（root 0700、文件 0600）；手机不监听网络端口。见 [手机网络配置](docs/phone-network.md)、[模块说明](docs/module.md) 与 [P1-E2a 记录](docs/acceptance/P1-E2a.md)。
-- 默认安全配置 `auto_connect=false`、`auto_approve_synthetic=false` 保留手动连接/二次确认批准、无自动重连；最终部署按所有者指示设为自动模式，重连会建立全新 TLS/控制连接并只按当时策略处理新请求，旧待批准/会话不恢复。`halt`（WebUI 红色“立即停止”/模块操作按钮）和 `net-stop` 都停止重连；心跳间隔仅指 WSS Ping 周期，手动模式约 4 秒页面可见性超时仍是固定的本地安全策略。
-- P1-C 的本地固定 60 步测试仍保留：仅自有前台测试页、本人逐次批准、一次操作在途、无远程接口。采集与控制互斥，退出/心跳失效后不自动恢复。见 [受限操作说明](docs/control.md)。
-- [基础 Schema](protocol/schemas/bootstrap.json) 仍只约束离线 TOML 示例，不是 NAS 配置或生产配置验证器；P1-D 的严格 JSON 配置在 [nas.md](docs/nas.md) 中说明。
+### 4. 用 Python SDK
 
-原创代码采用 `LicenseRef-MITNC-1.0`（[许可证原文](LICENSE)；非商业源码许可，非 OSI 开源，商业用途需另行书面授权）。第三方运行依赖及许可证见 [登记表](docs/dependencies.md) 与发布包内 `THIRD_PARTY_NOTICES.md`/`licenses/`。正式版本为 **1.0.0**，签名发布包/校验清单在 `dist/release/AFDS-1.0.0/`（不入 git，构建可复现），包含 `capture.stream` PNG 帧流、文本输入、MCP 适配器、隐私配置与最终加固；详见 [P1-G](docs/acceptance/P1-G.md)。
+```python
+from afds_sdk import NasClient
+
+client = NasClient("afds.example.com", 49157,
+                   cafile="server-ca.pem", certfile="admin.crt", keyfile="admin.key")
+with client:
+    pending = client.request_real_session("phone-main")
+    session = pending.wait(timeout=50)       # 现在去手机 WebUI 点击批准
+    with client.open_real_media(session) as remote:
+        image = remote.snapshot()            # 当前屏幕 PNG
+        remote.tap(600, 1300)                # 按屏幕像素坐标点击
+        frames = remote.stream(frames=3, interval_ms=300)
+    client.stop_session(session)
+```
+
+SDK 详细说明见 [Python SDK README](sdk/python/README.md)。
+
+## 真实会话如何工作
+
+1. AI 调用 `afds_real_session_start(device_id="phone-main")`
+2. 手机收到 `net-pending:…:r`，在 WebUI 显示真实屏幕/控制警告
+3. **你本人在手机上确认后**（不是 AI 自动确认），会话生效
+4. AI 只能在该会话里请求 `snapshot`、`stream`、点击/滑动/按键/文本/打开应用
+5. 你可以随时在页面点“停止本次真实控制会话”，或点“立即停止”终止整个服务；之后不自动重连
+
+真实权限有独立的 scope：`capture.snapshot`（单张截图）、`capture.stream`（有界 PNG 帧流）、`ui.action`（点击、滑动、返回/主页/回车、文本输入、打开应用）。`capture.stream` 是受控的 PNG 帧流，不是 H264 视频，也没有音频。
+
+## 隐私与安全
+
+- **页面内开关：** 应用黑名单、截图隐私名单、文本输入开关都在手机 WebUI 的“隐私配置”里手工修改，立即生效。
+- **不落盘：** NAS/手机不将真实屏幕内容写入日志或磁盘；媒体只在经过 mTLS 的当前会话内存中传输。AI 客户端的对话/上下文由你使用的客户端负责，不要将敏感内容提交到不受信任的模型。
+- **不暴露密钥：** 仓库只含示例占位符和**公开的发布验签公钥**，不含真实服务器地址、私钥、证书、部署配置或 QQ 内容。真实签名私钥在本机受限目录，不在仓库。
+- **最小权限：** 应用黑名单仅拦截 `launch`，不能阻止已在前台应用的截图/点击；文本输入不是密码框识别；root/ADB 能绕过手机策略。
+- **停止方式：** 页面红色“立即停止”或 `afds-agent halt`；也可以仅停止当前会话。
+
+详见 [SECURITY.md](SECURITY.md)、[手机配置](docs/phone-network.md) 和 [P1-F 验收](docs/acceptance/P1-F.md)。
+
+## 常见状态
+
+| 状态 | 含义 |
+|---|---|
+| `net-online` | NAS 已连接 |
+| `net-pending:<id>:r` | 有真实请求等待本人在手机上批准 |
+| `net-active:<id>:r` | 真实会话进行中 |
+| `net-reconnecting:*` | 按配置重试连接（不恢复旧会话） |
+| `net-stopped` | 已主动断开，不会自动重连 |
+
+## 下载、许可与文档
+
+- **正式发布包**：`dist/release/AFDS-1.0.0/`（本地产物，不入 Git；由 `tools/release.py` 生成，含 SHA-256 与 Ed25519 签名）
+- **许可证**：[LicenseRef-MITNC-1.0](LICENSE)，非商业源码许可，**不是 OSI 开源许可**；商业用途需另行书面授权
+- **第三方依赖声明**：发布包内 `THIRD_PARTY_NOTICES.md`、`licenses/`、`sbom.cdx.json`
+- **MCP**：[docs/mcp.md](docs/mcp.md)
+- **协议**：[docs/protocol-v1.md](docs/protocol-v1.md)
+- **AI Skill**：[skills/afds/SKILL.md](skills/afds/SKILL.md) 与 [技能提示词](skills/README.md)
+- **开发与验证**：[docs/development.md](docs/development.md)
+- **版本记录**：[CHANGELOG.md](CHANGELOG.md)
+- **验收记录**：[P1-D](docs/acceptance/P1-D.md)、[P1-E1](docs/acceptance/P1-E1.md)、[P1-E2a](docs/acceptance/P1-E2a.md)、[P1-E2b](docs/acceptance/P1-E2b.md)、[P1-E2c](docs/acceptance/P1-E2c.md)、[P1-F](docs/acceptance/P1-F.md)、[P1-G](docs/acceptance/P1-G.md)
+
+---
+
+**一句话：** 手机留在你手里，批准权也在你手里；AFDS 只是把你主动授予的一次能力，通过你拥有的 NAS 安全地交给 AI 使用。

@@ -21,4 +21,4 @@ MCP stdio 每行一个 JSON-RPC 消息，支持 `initialize`、`tools/list`、`t
 - `afds_act`：单次 `tap`/`swipe`/`key`(back/home/enter)/`text`/`launch`，字段对应 SDK `RealMediaChannel`。文本/launch 的系统/黑名单限制仍适用。
 - `afds_real_session_end`：停止真实会话并丢弃媒体通道。
 
-通用 AI 闭环只能是：查询能力 → `afds_real_session_start`（由所有者手机上批准）→ `afds_snapshot`/`afds_stream` 看状态 → `afds_act` 执行一个已批准动作 → 再观察；不自动重试非幂等动作，不跨会话保存内容。任何真实采集/操作都在已批准的 `capture.snapshot`/`capture.stream`/`ui.action` scope 内。真实画面可能含敏感内容；MCP 主机日志、模型上下文和对话记录由调用方负责，不应写入仓库或第三方。当前步骤只完成离线适配器/假 SDK 测试，真机 MCP 端到端与正式发布验收尚未完成。
+通用 AI 闭环只能是：查询能力 → `afds_real_session_start`（由所有者手机上批准）→ `afds_snapshot`/`afds_stream` 看状态 → `afds_act` 执行一个已批准动作 → 再观察；不自动重试非幂等动作，不跨会话保存内容。任何真实采集/操作都在已批准的 `capture.snapshot`/`capture.stream`/`ui.action` scope 内。真实画面可能含敏感内容；MCP 主机日志、模型上下文和对话记录由调用方负责，不应写入仓库或第三方。现成的通用 AI 技能见 [skills/afds/SKILL.md](../skills/afds/SKILL.md)，创建提示词见 [skills/README.md](../skills/README.md)。

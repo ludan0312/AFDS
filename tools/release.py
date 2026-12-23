@@ -110,7 +110,7 @@ def make(args: argparse.Namespace) -> int:
     for name in ("LICENSE", "README.md", "SECURITY.md", "THIRD_PARTY_NOTICES.md", "CHANGELOG.md"):
         p = ROOT / name
         if p.exists(): shutil.copyfile(p, release / "payload" / name)
-    for name in ("docs/mcp.md", "docs/phone-network.md", "docs/protocol-v1.md", f"docs/acceptance/P1-G.md"):
+    for name in ("docs/mcp.md", "docs/phone-network.md", "docs/protocol-v1.md", "docs/development.md", "docs/acceptance/P1-F.md", "docs/acceptance/P1-G.md", "docs/images/overview.svg"):
         p = ROOT / name
         if p.exists():
             (release / "payload" / name).parent.mkdir(parents=True, exist_ok=True); shutil.copyfile(p, release / "payload" / name)
@@ -120,6 +120,8 @@ def make(args: argparse.Namespace) -> int:
             rel = p.relative_to(ROOT / "sdk" / "python"); q = add_tree_doc / rel; q.parent.mkdir(parents=True, exist_ok=True); shutil.copyfile(p, q)
     for p in (ROOT / "deploy").glob("*.example.json"):
         shutil.copyfile(p, release / "payload" / p.name)
+    if (ROOT / "skills").exists():
+        shutil.copytree(ROOT / "skills", release / "payload" / "skills")
     shutil.copyfile(module, release / "payload" / module.name)
     if args.nas_tar:
         src = Path(args.nas_tar)

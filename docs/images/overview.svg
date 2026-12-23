@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="330" viewBox="0 0 1000 330" role="img" aria-label="AFDS 工作方式">
+  <rect width="1000" height="330" rx="24" fill="#0f1c2e"/>
+  <style>text{font-family:Segoe UI,Microsoft YaHei,sans-serif;fill:#eaf4ff}.title{font-size:25px;font-weight:700}.sub{font-size:16px;fill:#a9c4dd}.tag{font-size:14px;fill:#7fe3d1}</style>
+  <text x="35" y="48" class="title">AFDS · 本人在场、逐次授权的手机远程助手</text>
+  <g fill="#172b42" stroke="#2d5878" stroke-width="2">
+    <rect x="35" y="95" width="245" height="150" rx="18"/>
+    <rect x="378" y="95" width="245" height="150" rx="18"/>
+    <rect x="720" y="95" width="245" height="150" rx="18"/>
+  </g>
+  <text x="58" y="132" class="title">📱 你的 Android 手机</text>
+  <text x="58" y="164" class="sub">AFDS 模块 + 私有配置</text>
+  <text x="58" y="192" class="sub">截图 / 帧流 / 点击 / 文本</text>
+  <text x="58" y="220" class="tag">真实 scope 必须本人逐次批准</text>
+  <text x="400" y="132" class="title">🔒 你的 NAS</text>
+  <text x="400" y="164" class="sub">TLS 1.3 双向认证 · 仅转发</text>
+  <text x="400" y="192" class="sub">不裁剪 / 不改写 / 不落盘</text>
+  <text x="400" y="220" class="tag">只放行已批准会话</text>
+  <text x="743" y="132" class="title">🤖 AI 客户端</text>
+  <text x="743" y="164" class="sub">MCP 工具或 Python SDK</text>
+  <text x="743" y="192" class="sub">snapshot / stream / act</text>
+  <text x="743" y="220" class="tag">手动停止后不自动重连</text>
+  <g stroke="#59cbdc" stroke-width="3" fill="none" stroke-linecap="round">
+    <path d="M 280 170 L 378 170 M 366 160 L 378 170 L 366 180"/>
+    <path d="M 623 170 L 720 170 M 708 160 L 720 170 L 708 180"/>
+  </g>
+  <text x="35" y="288" class="sub">所有客户端主动出站 → 手机不监听公网端口；真实截图、帧流与输入只在当前本人批准的会话内有效。</text>
+  <text x="35" y="314" class="tag">GitHub 仓库只包含代码、文档和示例占位符，不包含你的真实地址、证书或私钥。</text>
+</svg>
