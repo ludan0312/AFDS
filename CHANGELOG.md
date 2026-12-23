@@ -1,3 +1,13 @@
+# AFDS 1.1.1 — SDK/MCP 热修
+
+发布日期：2026-12-23。Android 与 NAS 仍为 1.1.0，无需重新安装手机模块或替换 NAS 镜像。
+
+- 修复第二轮会话误报：SDK 不再把上一轮关闭媒体后迟到的、无 `request_id` 的 `unknown_session` 当作新 `session.request` 或待批准会话的回复；该错误曾导致第一轮真实会话其实已自动批准，却报告失败，模型重试第二次后被手机以 `SessionDenied` 拒绝。
+- 修复结束顺序：MCP `afds_real_session_end` 先等待控制通道 `session.stopped` 确认，再关闭媒体；空闲时释放 `admin-laptop` 的单一 NAS 控制连接。
+- MCP 开始真实会话时等待短时间让手机媒体连接就绪，避免立刻 snapshot 的首帧丢失/超时。
+- 回归：同一个 MCP 进程连续两轮 `start → snapshot → end` 真机通过；Python 27 项通过；不再出现 `unknown_session` / `SessionDenied`。GitHub main 修复提交 `b942537`；本 1.1.1 热修发布归档包含修复后的 SDK/MCP 和未变更的 1.1.0 Android/NAS 二进制。
+- 注意：同一 `admin-laptop` 证书只允许一条 NAS 控制连接；不要同时运行两个 AFDS MCP 客户端（本事件中检测到 DSH 与 Codex 各有一个 `afds_sdk.mcp` 子进程，可能触发 `identity_already_connected`）。
+
 # AFDS 1.1.0
 
 发布日期：2026-12-23。所有者最终指示：**全部功能默认自动授权，只保留手动停止权。**

@@ -9,7 +9,7 @@
 
 ![AFDS 工作方式](docs/images/overview.svg)
 
-> 当前正式版本：**1.1.0**（Android versionCode 11；默认全部功能自动批准，只保留手动停止权）。这是所有者自验版；详见 [CHANGELOG](CHANGELOG.md) 和 [P1-G 发布记录](docs/acceptance/P1-G.md)。
+> 当前最新发布：**1.1.1 SDK/MCP 热修**（修复第二轮会话误报）；Android 与 NAS 功能版本仍为 **1.1.0**（versionCode 11，默认全部功能自动批准，只保留手动停止权）。详见 [CHANGELOG](CHANGELOG.md) 和 [P1-G 发布记录](docs/acceptance/P1-G.md)。
 
 ## 你能用它做什么
 
@@ -143,7 +143,7 @@ SDK 详细说明见 [Python SDK README](sdk/python/README.md)。
 
 ## 下载、许可与文档
 
-- **正式发布包**：`dist/release/AFDS-1.1.0/`（本地产物，不入 Git；由 `tools/release.py` 生成，含 SHA-256 与 Ed25519 签名）
+- **正式发布包**：`dist/release/AFDS-1.1.1/`（SDK/MCP 热修；Android/NAS 与 1.1.0 相同），以及历史 `dist/release/AFDS-1.1.0/`。本地产物不入 Git，由 `tools/release.py` 生成，含 SHA-256 与 Ed25519 签名。
 - **许可证**：[LicenseRef-MITNC-1.0](LICENSE)，非商业源码许可，**不是 OSI 开源许可**；商业用途需另行书面授权
 - **第三方依赖声明**：发布包内 `THIRD_PARTY_NOTICES.md`、`licenses/`、`sbom.cdx.json`
 - **MCP**：[docs/mcp.md](docs/mcp.md)

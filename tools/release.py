@@ -95,7 +95,7 @@ def make(args: argparse.Namespace) -> int:
     version = args.version
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise SystemExit("release version must be x.y.z")
-    module = ROOT / "dist" / f"AFDS-{version}-arm64.zip"
+    module = ROOT / "dist" / (args.module or f"AFDS-{version}-arm64.zip")
     if not module.exists():
         raise SystemExit(f"missing {module}")
     public = ROOT / "keys" / "afds-release-ed25519.pem"
@@ -171,7 +171,7 @@ def verify(directory: Path) -> int:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--version"); parser.add_argument("--nas-image"); parser.add_argument("--nas-tar"); parser.add_argument("--init-key", action="store_true"); parser.add_argument("--verify", type=Path)
+    parser.add_argument("--version"); parser.add_argument("--module"); parser.add_argument("--nas-image"); parser.add_argument("--nas-tar"); parser.add_argument("--init-key", action="store_true"); parser.add_argument("--verify", type=Path)
     args = parser.parse_args()
     if args.verify:
         raise SystemExit(verify(args.verify))
