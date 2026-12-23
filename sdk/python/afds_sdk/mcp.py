@@ -12,6 +12,7 @@ import base64
 import json
 import os
 import sys
+import time
 from typing import Any, Callable
 
 from .client import NasClient, REAL_SCOPES, Session
@@ -89,17 +90,30 @@ class McpServer:
                 pending = self._client().request_real_session(args["device_id"], scopes=scopes)
                 session = pending.wait(timeout=float(args.get("timeout", 50.0)))
                 media = self._client().open_real_media(session)
+                # The server drops media frames until the phone attaches its
+                # media socket; give that handoff a moment before returning
+                # the tool result so an immediate snapshot does not time out.
+                time.sleep(1.0)
                 self.session, self.media = session, media
                 return _text(json.dumps({"session_id": session.session_id, "device_id": session.device_id, "scopes": list(session.scopes), "expires_in_ms": session.expires_in_ms}))
             if name == "afds_real_session_end":
                 if self.session is None:
                     raise RuntimeError("no active real session")
+                client = self._client()
                 try:
+                    # Confirm the control-plane stop BEFORE closing media.
+                    # Closing media first makes the server stop the session
+                    # and can generate a late untagged unknown_session error
+                    # that used to poison the next start request.
+                    client.stop_session(self.session)
+                finally:
                     if self.media is not None:
                         self.media.close()
-                finally:
-                    self._client().stop_session(self.session)
                     self.session, self.media = None, None
+                # The NAS permits one control connection per certificate.
+                # Do not keep admin-laptop locked while MCP is idle.
+                client.close()
+                self.client = None
                 return _text("real session ended")
             if name == "afds_snapshot":
                 image = self._ensure_session().snapshot()

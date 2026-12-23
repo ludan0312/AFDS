@@ -71,6 +71,34 @@ class SdkValidation(unittest.TestCase):
         with self.assertRaises(ConnectionClosed):
             client.device_status()
 
+    def test_untagged_stale_error_does_not_poison_next_request(self):
+        from collections import deque
+
+        client = self.client()
+        client._events = deque([
+            {"v": 1, "type": "error", "code": "unknown_session"},
+            {"v": 1, "type": "session.pending", "request_id": "new-request",
+             "authorization_id": "a" * 32, "expires_in_ms": 45000},
+        ])
+        message = client._wait_response("new-request", "session.pending", 0.1)
+        self.assertEqual(message["type"], "session.pending")
+
+    def test_untagged_stale_error_does_not_poison_pending_wait(self):
+        from collections import deque
+        from afds_sdk import PendingSession
+
+        client = self.client()
+        auth = "a" * 32
+        client._events = deque([
+            {"v": 1, "type": "error", "code": "unknown_session"},
+            {"v": 1, "type": "session.approved", "authorization_id": auth,
+             "session": {"session_id": "b" * 64, "device_id": "phone-main",
+                         "client_id": "admin-laptop", "scopes": ["capture.snapshot"],
+                         "expires_in_ms": 120000}},
+        ])
+        session = PendingSession(client, request_id="new-request", authorization_id=auth, expires_in_ms=45000).wait(0.1)
+        self.assertEqual(session.session_id, "b" * 64)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -81,10 +81,7 @@ class PendingSession:
                 )
                 or (
                     item.get("type") == "error"
-                    and (
-                        item.get("request_id") == self.request_id
-                        or item.get("request_id") is None
-                    )
+                    and item.get("request_id") == self.request_id
                 ),
                 remaining,
             )
@@ -539,12 +536,12 @@ class NasClient:
                 item.get("type") == expected_type
                 and item.get("request_id") == request_id
             )
+            # Untagged errors (e.g. a late unknown_session for an earlier
+            # media-disconnect/stop) cannot be attributed to this request.
+            # Never let one poison the next request's response.
             or (
                 item.get("type") == "error"
-                and (
-                    item.get("request_id") == request_id
-                    or item.get("request_id") is None
-                )
+                and item.get("request_id") == request_id
             ),
             timeout,
         )
@@ -666,6 +663,13 @@ class NasClient:
         timeout: float | None = None,
     ) -> None:
         session_id = session.session_id if isinstance(session, Session) else session
+        # Drop late untagged errors (for example unknown_session caused by an
+        # earlier media close) so they cannot be mistaken for this stop's reply.
+        self._events = deque(
+            item
+            for item in self._events
+            if not (item.get("type") == "error" and item.get("request_id") is None)
+        )
         self._send_client(
             {
                 "v": PROTOCOL_VERSION,
