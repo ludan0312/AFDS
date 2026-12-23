@@ -2,7 +2,7 @@
 
 Android 模块 0.5.0-dev · P1-E2a（真机自验完成，待所有者确认）；Python SDK 0.1.0-dev · P1-E1（已确认）；已部署到所有者 Unraid 的 NAS 镜像 0.4.0-dev · P1-D（已确认）。当前源码工作区 crates 为 0.5.0-dev。
 
-**当前边界：** P1-D 在本机回环以合成身份验证 Rust NAS 服务、TLS 1.3 mTLS、显式叶子证书允许列表、撤销/轮换、重启失效、有界合成媒体转发和非 Root 容器；所有者随后授权在自有 Unraid 部署该镜像并配置公网转发。P1-E1 新增纯标准库 Python SDK。P1-E2a 为 Android 模块加入**仅出站**的 NAS 链接，使用私有 CA/mTLS 和 `phone-main` 身份，只有 `synthetic.relay` 合成回显。默认配置手动连接并逐请求批准；**所有者明确要求最终部署采用自动模式**：`auto_connect=true` 开机自动连接，`auto_approve_synthetic=true` 自动批准合成回显，直到本人手动停止（停止服务、断开 NAS 或停止会话）。该长期授权仅限合成回显，不采集屏幕、不录音、不注入输入。**尚没有真实远程采集/控制、MCP、公网加固验收或把手机交给 AI 远程操作。** 所有者自行配置的公网入口不属于 P1-F/G 安全验收。
+**当前边界：** P1-D 在本机回环以合成身份验证 Rust NAS 服务、TLS 1.3 mTLS、显式叶子证书允许列表、撤销/轮换、重启失效、有界合成媒体转发和非 Root 容器；所有者随后授权在自有 Unraid 部署该镜像并配置公网转发。P1-E1 新增纯标准库 Python SDK。P1-E2a 为 Android 模块加入**仅出站**的 NAS 链接，使用私有 CA/mTLS 和 `phone-main` 身份，只有 `synthetic.relay` 合成回显。默认配置手动连接并逐请求批准；**所有者明确要求最终部署采用自动模式**：`auto_connect=true` 开机自动连接，`auto_approve_synthetic=true` 自动批准合成回显，直到本人手动停止（停止服务、断开 NAS 或停止会话）。该长期授权仅限合成回显，不采集屏幕、不录音、不注入输入。**P1-E2b 已部署并真机自验有限的真实截图/点击/滑动/导航/打开应用；尚无 `capture.stream`、音频、文本输入、MCP、公网加固验收或通用 AI 代理远程操作。** 所有者自行配置的公网入口不属于 P1-F/G 安全验收。
 
 > **P1-E2b 真机自验完成（待所有者最终确认）：** 源码与已部署的 NAS/手机已新增真实 `capture.snapshot` / `ui.action` scope、有限截图/点击/滑动/返回/主页/打开应用、WebUI 内可手动编辑的应用黑名单 `blocked_packages`、SDK `request_real_session`/`open_real_media` 与真实 scope 手动批准界面。真机已通过该接口打开 QQ、进入“我的空间 → 说说”并查看最新说说；没有把 QQ 内容写入仓库。**真实 scope 永不自动批准**，`auto_approve_synthetic` 仅适用于精确 `synthetic.relay`；`capture.stream`、文本输入、任意 shell 均未实现。详见 [P1-E2b 自验记录](docs/acceptance/P1-E2b.md)。
 
