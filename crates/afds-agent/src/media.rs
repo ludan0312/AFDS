@@ -18,6 +18,11 @@ trait RandomProvider {
     fn fill(&self, out: &mut [u8]) -> io::Result<()>;
 }
 struct OsRandom;
+pub fn ticket() -> io::Result<String> {
+    let mut random = [0; 16];
+    OsRandom.fill(&mut random)?;
+    Ok(format!("{:032x}", u128::from_be_bytes(random)))
+}
 impl RandomProvider for OsRandom {
     fn fill(&self, out: &mut [u8]) -> io::Result<()> {
         File::open("/dev/urandom")?.read_exact(out)
@@ -53,7 +58,7 @@ fn fifo(dir: &Path) -> io::Result<File> {
 }
 
 #[allow(unsafe_code)]
-fn spawn(cmd: &mut Command) -> io::Result<Child> {
+pub(super) fn spawn(cmd: &mut Command) -> io::Result<Child> {
     unsafe extern "C" {
         fn prctl(option: i32, ...) -> i32;
         fn getppid() -> i32;
@@ -149,13 +154,11 @@ impl Drop for Job {
 
 impl Job {
     pub fn pending(dir: &Path, peer: UnixStream, op: u8) -> io::Result<Self> {
-        let mut random = [0; 16];
-        OsRandom.fill(&mut random)?;
         peer.set_nonblocking(true)?;
         Ok(Self {
             dir: dir.into(),
             peer,
-            id: format!("{:032x}", u128::from_be_bytes(random)),
+            id: ticket()?,
             video: op == b'V',
             remaining: if op == b'B' { 30 } else { 1 },
             producer: None,

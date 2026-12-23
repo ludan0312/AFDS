@@ -105,9 +105,13 @@ fn serve(dir: &Path, module: &Path) -> io::Result<()> {
     let mut deadline = Instant::now();
     let mut visible = deadline;
     let mut job: Option<Job> = None;
+    let mut pad = crate::ui::Pad::default();
     let result = (|| -> io::Result<()> {
         while enabled(module)? {
             let now = Instant::now();
+            if pad.busy() && (pad.expired() || now >= visible) {
+                break;
+            }
             if (state != "idle" && now >= deadline)
                 || ((job.is_some() || state != "idle") && now >= visible)
             {
@@ -136,6 +140,45 @@ fn serve(dir: &Path, module: &Path) -> io::Result<()> {
                 || ((job.is_some() || state != "idle") && now >= visible)
             {
                 break;
+            }
+            if buf[0] == b'U' {
+                let mut bytes = [0; 80];
+                conn.read_exact(&mut bytes)?;
+                let word = std::str::from_utf8(&bytes)
+                    .unwrap_or("")
+                    .trim_end_matches('\0');
+                let reply = if word == "ui-report" {
+                    pad.report()
+                } else if state == "idle" && job.is_none() {
+                    match pad.handle(word, module, visible) {
+                        Ok(v) => v,
+                        Err(_) => {
+                            let _ = conn.write_all(b"denied");
+                            if pad.busy() {
+                                break;
+                            }
+                            continue;
+                        }
+                    }
+                } else {
+                    "denied".to_string()
+                };
+                conn.write_all(reply.as_bytes())?;
+                continue;
+            }
+            if pad.busy() && buf[0] != b'x' {
+                if now >= visible || pad.expired() {
+                    break;
+                }
+                if buf[0] == b'v' {
+                    visible = now + Duration::from_secs(4);
+                }
+                conn.write_all(if matches!(buf[0], b'?' | b'v') {
+                    pad.state().as_bytes()
+                } else {
+                    b"denied"
+                })?;
+                continue;
             }
             if matches!(buf[0], b'P' | b'B' | b'V')
                 && state == "idle"
@@ -183,6 +226,7 @@ fn serve(dir: &Path, module: &Path) -> io::Result<()> {
         Ok(())
     })();
     drop(job);
+    drop(pad);
     drop(listener);
     fs::remove_file(path)?;
     result
@@ -248,6 +292,12 @@ pub fn run() -> io::Result<&'static str> {
 
 fn control(dir: &Path, cmd: &str) -> io::Result<&'static str> {
     let code = match cmd {
+        x if x.starts_with("ui-")
+            && x.len() < 80
+            && x.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') =>
+        {
+            b'U'
+        }
         "receive-png" => b'P',
         "receive-batch" => b'B',
         "receive-video" => b'V',
@@ -274,6 +324,18 @@ fn control(dir: &Path, cmd: &str) -> io::Result<&'static str> {
     verify(&path, 0o140600)?;
     let mut stream = UnixStream::connect(path)?;
     timeout(&stream)?;
+    if code == b'U' {
+        stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+        let mut packet = [0; 81];
+        packet[0] = code;
+        packet[1..=cmd.len()].copy_from_slice(cmd.as_bytes());
+        stream.write_all(&packet)?;
+        let mut reply = String::new();
+        stream.take(80).read_to_string(&mut reply)?;
+        check(!reply.is_empty() && reply != "denied")?;
+        println!("{reply}");
+        return Ok("");
+    }
     stream.write_all(&[code])?;
     if code == b'!' {
         stream.write_all(&cmd.as_bytes()[6..])?;
@@ -297,6 +359,8 @@ fn control(dir: &Path, cmd: &str) -> io::Result<&'static str> {
     }
     match result.as_str() {
         "idle" => Ok("idle"),
+        "ui-pending" => Ok("ui-pending"),
+        "ui-active" => Ok("ui-active"),
         "pending" => Ok("pending"),
         "authorized" => Ok("authorized"),
         "ask-png" => Ok("ask-png"),

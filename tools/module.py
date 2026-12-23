@@ -1,4 +1,4 @@
-"""P1-B Windows build, static verification and reproducible ZIP."""
+"""P1-C Windows build, static verification and reproducible ZIP."""
 from pathlib import Path
 import hashlib
 import os
@@ -8,8 +8,8 @@ from verify import ROOT, TARGET, NDK, run, require
 
 MODULE = ROOT / "android-module"
 FILES = ("module.prop", "customize.sh", "service.sh", "action.sh", "uninstall.sh",
-         "webroot/index.html", "webroot/app.js", "webroot/style.css")
-OUT = ROOT / "dist/AFDS-0.2.0-dev-arm64.zip"
+         "webroot/index.html", "webroot/app.js", "webroot/pad.js", "webroot/style.css")
+OUT = ROOT / "dist/AFDS-0.3.0-dev-arm64.zip"
 
 
 def archive(binary):
@@ -46,6 +46,8 @@ def main():
     for key in ("mkfifo@", "prctl@"):
         require(key in elf, key)
     run("node", "tests/webui.cjs")
+    run("node", "tests/pad.cjs")
+    run("wsl.exe", "-d", "Ubuntu", "-u", "root", "--exec", "python3", "-I", "tests/control.py")
     run("wsl.exe", "-d", "Ubuntu", "-u", "root", "--exec", "python3", "-I", "tests/lifecycle.py")
     digest = archive(binary)
     require(archive(binary) == digest, "ZIP not reproducible")

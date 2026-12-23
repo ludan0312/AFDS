@@ -1,6 +1,6 @@
 id=afds
 name=Autopilot Flight Director System
-version=0.2.0-dev
-versionCode=2
+version=0.3.0-dev
+versionCode=3
 author=AFDS
-description=P1-B 本地采集验收 · 仅本人前台批准后采集 · 模块操作按钮停止 · 无控制或联网
+description=P1-C 本地受限操作验收 · 仅在 AFDS 测试页本人批准后运行 · 模块操作按钮停止 · 无联网

@@ -6,6 +6,7 @@ const commands = Object.freeze({
   stop: agent+"stop", start: "sh /data/adb/modules/afds/service.sh"
 });
 const names = {idle:"空闲 · 未授权",pending:"等待本人批准",authorized:"演练授权中",stopped:"已停止"};
+Object.assign(names,{"ui-pending":"等待操作授权","ui-active":"本地受限测试中"});
 let seq=0, pending=false;
 const scopes={"ask-png":"单张截图","ask-batch":"连续 30 张截图","ask-video":"60 秒屏幕视频"};
 Object.assign(names,{capturing:"正在截图",recording:"正在录屏"});
@@ -17,6 +18,7 @@ function render(state) {
   el("allow").textContent=match?"仅批准本次"+scopes[match[1]]:"";
   el("status").textContent=match?"等待批准 · "+scopes[match[1]]:Object.hasOwn(names,state)?names[state]:"状态未知 · 请用模块按钮停止";
   el("request").hidden=state!=="idle";
+  el("begin").hidden=state!=="idle";
   el("approve").hidden=state!=="pending";
   el("start").hidden=state!=="stopped";
 }

@@ -4,6 +4,8 @@
 mod local;
 #[cfg(unix)]
 mod media;
+#[cfg(unix)]
+mod ui;
 
 #[cfg(unix)]
 fn main() -> std::process::ExitCode {

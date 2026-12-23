@@ -1,6 +1,6 @@
 # Autopilot Flight Director System (AFDS)
 
-0.2.0-dev · P1-B 已在指定设备上验证前台批准后的 PNG 截图、FIFO H.264 采集和本地解码。开发机以 ADB 接收验收流，无网络服务、AI 连接或 UI 控制。打开页面本身不触发采集。见 [采集说明](docs/media.md) 及 [P1-B 验收记录](docs/acceptance/P1-B.md)。
+0.3.0-dev · P1-C 在 AFDS 自有测试页验证了受限点击、滑动和左右导航。仅在用户明确批准后运行固定序列。未提供远程控制、网络服务、任意坐标或按键接口。采集与控制权限互斥。见 [受限操作说明](docs/control.md) 及 [P1-C 验收记录](docs/acceptance/P1-C.md)。
 
 ## Windows 本地复验
 
@@ -29,5 +29,6 @@ python tools/validate.py tests/fixtures/example.toml
 - [来源与许可证](docs/dependencies.md)
 - [P1-0 验收与失败记录](docs/acceptance/P1-0.md)
 - [P1-A 生命周期验收](docs/acceptance/P1-A.md)
+- [P1-B 采集验收](docs/acceptance/P1-B.md)
 
 原创代码拟采用 LicenseRef-MITNC-1.0，授权文本尚未核验。本阶段不发布。

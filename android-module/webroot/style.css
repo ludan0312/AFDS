@@ -11,3 +11,14 @@ button:disabled{opacity:.55}
 .track{height:16px;background:#253749;border-radius:9px;overflow:hidden}
 .track i{display:block;width:20%;height:100%;background:#77dccb;animation:scan 2s linear infinite alternate}
 @keyframes scan{to{transform:translateX(400%)}}
+#pad{position:fixed;inset:0;background:#101821;padding:3vh 5vw;z-index:5;overscroll-behavior:none}
+#pad h2{margin:.4rem 0;font-size:1.1rem}
+#abort{background:#ffb3a9;color:#410c0a}
+#zone{position:absolute;top:27%;left:5%;width:90%;height:37%;background:#1c3542;touch-action:none;user-select:none;border-radius:18px;display:grid;place-content:center;text-align:center;gap:1rem}
+#zone.hit{background:#145054}
+#zone:focus{outline:2px solid #77dccb}
+#card{font-size:1.5rem}
+#score{font-size:.9rem}
+#pad footer{position:absolute;bottom:4%;left:5%;width:90%;font-size:.92rem}
+#pad footer button{margin-top:1rem}
+body:has(#pad:not([hidden])){overflow:hidden}

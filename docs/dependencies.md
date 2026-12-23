@@ -1,5 +1,9 @@
 # 依赖登记
 
+## P1-C 新增
+
+三个本地包更新为 0.3.0-dev。无新增外部 crate、Python 包、JS 包或 FFI。复用本机版本的 /system/bin/input 和 /system/bin/dumpsys，逐项传递固定参数，不复制或分发系统程序。模拟输入接收器仅在非 Android 目标编译。构建与测试沿用原工具链。
+
 ## P1-B 新增
 
 三个本地包版本 0.2.0-dev，Cargo.lock 未引入外部包。设备只调用目标 ROM 自带的 screencap、screenrecord 和 Bionic 接口（新增 mkfifo、prctl、getppid），不复制系统组件。WebUI 与开发脚本未安装额外运行库。OS 随机源使用 /dev/urandom。
