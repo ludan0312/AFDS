@@ -1,0 +1,28 @@
+const vm=require("node:vm"), fs=require("node:fs"), assert=require("node:assert/strict");
+const elements={}, events={}, calls=[];
+const document={hidden:false,getElementById:id=>elements[id]??={},addEventListener:(k,f)=>events[k]=f};
+const window={addEventListener:document.addEventListener,ksu:{exec:(s,opts,k)=>calls.push([s,k])}};
+let poll;
+vm.runInNewContext(fs.readFileSync("android-module/webroot/app.js","utf8"),
+  {document,window,setTimeout,clearTimeout,setInterval:f=>poll=f});
+function reply(op,state) {
+  const [cmd,key]=calls.shift();
+  assert.ok(cmd.endsWith("afds-agent "+op));
+  window[key](0,state+"\n");
+}
+reply("visible","idle");
+assert.equal(elements.request.hidden,false);
+elements.request.onclick(); reply("request","pending");
+assert.equal(elements.approve.hidden,false);
+elements.approve.onclick(); reply("approve","authorized");
+assert.equal(elements.approve.hidden,true);
+poll(); elements.stop.onclick();
+const stale=calls.shift();
+reply("stop","stopped"); window[stale[1]](0,"authorized");
+assert.equal(elements.start.hidden,false);
+document.hidden=true; events.visibilitychange(); reply("stop","stopped");
+poll(); assert.equal(calls.length,0);
+window.ksu=null; document.hidden=false; poll();
+assert.equal(elements.approve.hidden,true);
+assert.match(elements.status.textContent,/未知/);
+console.log("WebUI mock PASS");

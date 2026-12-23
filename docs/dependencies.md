@@ -1,4 +1,12 @@
-# P1-0 依赖登记
+# 依赖登记
+
+## P1-A 新增
+
+本地 afds-agent 0.1.0-dev，无外部 crate。NDK libc flock 使用一个局部 FFI 调用，Linux 与 Android 使用相同接口。WebUI 直接使用管理器提供的接口，无下载脚本或打包的 JS 依赖。Python 标准库生成 ZIP。
+
+模拟工具包括 rustup 的 x86_64-unknown-linux-musl 目标、rust-src 1.97.1（Rust 许可同下，musl 主体 MIT）、内置 rust-lld（LLVM 许可）、本机 Node 24.19.0（MIT 及附带声明）、WSL Ubuntu 的系统 sh 和 Python 3.14.4（各自上游许可）。均不随模块分发。未引入外部包或复制上游代码。
+
+## P1-0 历史
 
 Cargo.lock v4 只有本地 afds-core 与 afds-probe 0.1.0-dev，后者按路径依赖前者。无外部 crate、pip 包、构建脚本或复制的上游源码。原创授权待核验。
 

@@ -1,6 +1,6 @@
 # Autopilot Flight Director System (AFDS)
 
-0.1.0-dev · P1-0 工程基础。当前仅有离线校验器、共享常量及构建探针。探针输出版本、系统、架构和默认端口后退出，不监听端口。没有可安装模块、服务端或客户端。
+0.1.0-dev · P1-A 本地生命周期演练。ARM64 测试模块尚未真机安装验收。无采集、控制、联网或外部授权。详见 [模块说明](docs/module.md) 和 [P1-A 验收](docs/acceptance/P1-A.md)。
 
 ## Windows 本地复验
 

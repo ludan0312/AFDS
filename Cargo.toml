@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/afds-core", "tools/arm64-probe"]
+members = ["crates/afds-core", "crates/afds-agent", "tools/arm64-probe"]
 resolver = "3"
 
 [workspace.package]

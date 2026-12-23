@@ -3,6 +3,10 @@
 version = 4
 
 [[package]]
+name = "afds-agent"
+version = "0.1.0-dev"
+
+[[package]]
 name = "afds-core"
 version = "0.1.0-dev"
 
