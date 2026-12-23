@@ -1,6 +1,6 @@
 # Autopilot Flight Director System (AFDS)
 
-0.1.0-dev · P1-A 本地生命周期演练。ARM64 测试模块尚未真机安装验收。无采集、控制、联网或外部授权。详见 [模块说明](docs/module.md) 和 [P1-A 验收](docs/acceptance/P1-A.md)。
+0.1.0-dev · P1-A 本地生命周期演练已完成目标机验收，测试模块已卸载。首次打开页面前后的意外停止仍待查。无采集、控制、联网或外部授权。详见 [模块说明](docs/module.md) 和 [P1-A 验收](docs/acceptance/P1-A.md)。
 
 ## Windows 本地复验
 
