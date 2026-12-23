@@ -106,9 +106,24 @@ fn serve(dir: &Path, module: &Path) -> io::Result<()> {
     let mut visible = deadline;
     let mut job: Option<Job> = None;
     let mut pad = crate::ui::Pad::default();
+    #[cfg(feature = "network")]
+    let network_dir = dir.parent().unwrap_or(dir).join("network");
+    #[cfg(feature = "network")]
+    let mut network: Option<crate::network::Controller> =
+        if crate::network::auto_connect_requested(&network_dir) {
+            Some(crate::network::Controller::start(network_dir.clone()))
+        } else {
+            None
+        };
     let result = (|| -> io::Result<()> {
         while enabled(module)? {
             let now = Instant::now();
+            // Manual-start mode requires a live owner WebUI. Auto mode is the
+            // owner's explicit standing opt-in and survives an absent WebView.
+            #[cfg(feature = "network")]
+            if network.as_ref().is_some_and(|link| !link.is_automatic()) && now >= visible {
+                network = None;
+            }
             if pad.busy() && (pad.expired() || now >= visible) {
                 break;
             }
@@ -140,6 +155,17 @@ fn serve(dir: &Path, module: &Path) -> io::Result<()> {
                 || ((job.is_some() || state != "idle") && now >= visible)
             {
                 break;
+            }
+            #[cfg(feature = "network")]
+            if buf[0] == b'N' {
+                let mut bytes = [0; 80];
+                conn.read_exact(&mut bytes)?;
+                let word = std::str::from_utf8(&bytes)
+                    .unwrap_or("")
+                    .trim_end_matches('\0');
+                let reply = crate::network::command(word, &mut network, &network_dir);
+                conn.write_all(reply.as_bytes())?;
+                continue;
             }
             if buf[0] == b'U' {
                 let mut bytes = [0; 80];
@@ -195,6 +221,21 @@ fn serve(dir: &Path, module: &Path) -> io::Result<()> {
                     continue;
                 }
             }
+            let keep_auto_link = {
+                #[cfg(feature = "network")]
+                {
+                    state == "idle"
+                        && job.is_none()
+                        && !pad.busy()
+                        && network
+                            .as_ref()
+                            .is_some_and(crate::network::Controller::is_automatic)
+                }
+                #[cfg(not(feature = "network"))]
+                {
+                    false
+                }
+            };
             let answer = match buf[0] {
                 b'?' | b'v' => job.as_ref().map_or(state, Job::state),
                 b'!' if job.is_some() => {
@@ -216,7 +257,11 @@ fn serve(dir: &Path, module: &Path) -> io::Result<()> {
                     deadline = now + Duration::from_secs(30);
                     state
                 }
-                b'x' => "stopped",
+                // `stop` is also the WebUI-visibility command. In the owner's
+                // auto-link mode it must not tear down an idle background link.
+                // Explicit manual stop uses `halt` (UI button/action.sh).
+                b'x' if keep_auto_link => state,
+                b'x' | b'H' => "stopped",
                 _ => "denied",
             };
             if conn.write_all(answer.as_bytes()).is_err() || answer == "stopped" {
@@ -228,6 +273,8 @@ fn serve(dir: &Path, module: &Path) -> io::Result<()> {
     drop(job);
     drop(pad);
     drop(listener);
+    #[cfg(feature = "network")]
+    drop(network);
     fs::remove_file(path)?;
     result
 }
@@ -272,7 +319,7 @@ pub fn run() -> io::Result<&'static str> {
     directory(&dir, create)?;
     if cmd == "uninstall" {
         // A crashed process may have left a stale socket. Cleanup requires its lock.
-        let _ = control(&dir, "stop");
+        let _ = control(&dir, "halt");
         for _ in 0..25 {
             match cleanup(&dir, &base) {
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
@@ -292,6 +339,13 @@ pub fn run() -> io::Result<&'static str> {
 
 fn control(dir: &Path, cmd: &str) -> io::Result<&'static str> {
     let code = match cmd {
+        #[cfg(feature = "network")]
+        x if x.starts_with("net-")
+            && x.len() < 80
+            && x.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') =>
+        {
+            b'N'
+        }
         x if x.starts_with("ui-")
             && x.len() < 80
             && x.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') =>
@@ -312,19 +366,24 @@ fn control(dir: &Path, cmd: &str) -> io::Result<&'static str> {
         "request" => b'r',
         "approve" => b'y',
         "stop" => b'x',
+        "halt" => b'H',
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
     let path = dir.join("control.sock");
+    #[cfg(feature = "network")]
+    if cmd == "net-status" && !path.try_exists()? && path.symlink_metadata().is_err() {
+        return Ok("net-stopped");
+    }
     if !path.try_exists()?
         && path.symlink_metadata().is_err()
-        && matches!(cmd, "status" | "visible" | "stop")
+        && matches!(cmd, "status" | "visible" | "stop" | "halt")
     {
         return Ok("stopped");
     }
     verify(&path, 0o140600)?;
     let mut stream = UnixStream::connect(path)?;
     timeout(&stream)?;
-    if code == b'U' {
+    if code == b'U' || code == b'N' {
         stream.set_read_timeout(Some(Duration::from_secs(2)))?;
         let mut packet = [0; 81];
         packet[0] = code;

@@ -4,6 +4,8 @@
 mod local;
 #[cfg(unix)]
 mod media;
+#[cfg(all(unix, feature = "network"))]
+mod network;
 #[cfg(unix)]
 mod ui;
 

@@ -38,11 +38,17 @@ def archive(binary):
 def main():
     tools = Path(os.environ["ANDROID_HOME"]) / "ndk" / NDK / "toolchains/llvm/prebuilt/windows-x86_64/bin"
     env = dict(os.environ, CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=str(tools/"aarch64-linux-android28-clang.cmd"),
-               CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER="rust-lld")
-    run("cargo", "clippy", "--frozen", "--target", TARGET, "-p", "afds-agent", "--", "-Dwarnings")
-    for target in [TARGET, "x86_64-unknown-linux-musl"]:
-        run("cargo", "build", "--target-dir", "target", "--release", "--target", target,
-            "-p", "afds-agent", "--frozen", env=env)
+               CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER="rust-lld",
+               CC_aarch64_linux_android=str(tools/"aarch64-linux-android28-clang.cmd"),
+               AR_aarch64_linux_android=str(tools/"llvm-ar.exe"))
+    run("cargo", "clippy", "--frozen", "--target", TARGET, "-p", "afds-agent",
+        "--features", "network", "--", "-Dwarnings", env=env)
+    # Android includes the outbound-only TLS/WSS link. The x86_64-musl P1-A/B/C
+    # simulator intentionally stays without network dependencies and features.
+    run("cargo", "build", "--target-dir", "target", "--release", "--target", TARGET,
+        "-p", "afds-agent", "--features", "network", "--frozen", env=env)
+    run("cargo", "build", "--target-dir", "target", "--release", "--target", "x86_64-unknown-linux-musl",
+        "-p", "afds-agent", "--frozen", env=env)
     binary = ROOT / "target" / TARGET / "release/afds-agent"
     elf = run(tools/"llvm-readelf.exe", "-hld", "--dyn-syms", binary, capture=True)
     for key in ("AArch64", "/system/bin/linker64", "flock@", "listen@", "connect@", "recv@", "send@"):
@@ -52,6 +58,7 @@ def main():
         require(key in elf, key)
     run("node", "tests/webui.cjs")
     run("node", "tests/pad.cjs")
+    run("node", "tests/networkui.cjs")
     run("wsl.exe", "-d", "Ubuntu", "-u", "root", "--exec", "python3", "-I", "tests/control.py")
     run("wsl.exe", "-d", "Ubuntu", "-u", "root", "--exec", "python3", "-I", "tests/lifecycle.py")
     digest = archive(binary)

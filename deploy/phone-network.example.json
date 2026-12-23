@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "identity": "phone-main",
+  "host": "afds.example.com",
+  "port": 49157,
+  "server_name": "afds.example.com",
+  "server_ca": "server-ca.pem",
+  "client_certificate": "device-chain.pem",
+  "client_private_key": "device-key.pem",
+  "auto_connect": false,
+  "auto_approve_synthetic": false,
+  "heartbeat_interval_ms": 15000,
+  "reconnect": {
+    "enabled": false,
+    "initial_delay_ms": 1000,
+    "max_delay_ms": 30000,
+    "max_attempts": 0
+  }
+}

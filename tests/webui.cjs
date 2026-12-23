@@ -2,9 +2,10 @@ const vm=require("node:vm"), fs=require("node:fs"), assert=require("node:assert/
 const elements={}, events={}, calls=[];
 const document={hidden:false,getElementById:id=>elements[id]??={},addEventListener:(k,f)=>events[k]=f};
 const window={addEventListener:document.addEventListener,ksu:{exec:(s,opts,k)=>calls.push([s,k])}};
-let poll;
+const intervals=[];
 vm.runInNewContext(fs.readFileSync("android-module/webroot/app.js","utf8"),
-  {document,window,setTimeout,clearTimeout,setInterval:f=>poll=f});
+  {document,window,setTimeout,clearTimeout,setInterval:f=>intervals.push(f)});
+const poll=intervals[0],netPoll=intervals[1];
 function reply(op,state) {
   const [cmd,key]=calls.shift();
   assert.ok(cmd.endsWith("afds-agent "+op));
@@ -18,7 +19,7 @@ elements.approve.onclick(); reply("approve","authorized");
 assert.equal(elements.approve.hidden,true);
 poll(); elements.stop.onclick();
 const stale=calls.shift();
-reply("stop","stopped"); window[stale[1]](0,"authorized");
+reply("halt","stopped"); window[stale[1]](0,"authorized");
 assert.equal(elements.start.hidden,false);
 document.hidden=true; events.visibilitychange(); reply("stop","stopped");
 poll(); assert.equal(calls.length,0);

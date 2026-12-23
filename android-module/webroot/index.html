@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'">
 <title>AFDS 本地验收</title><link rel="stylesheet" href="style.css"><script defer src="app.js"></script><script defer src="pad.js"></script></head>
-<body><main><header>AFDS　 /　 P1-C</header>
+<body><main><header>AFDS　 /　 P1-E2a</header>
 <h1>本地验收</h1>
 <button id="begin" hidden>进入受限操作测试</button>
 <h3>屏幕采集</h3>
@@ -16,6 +16,17 @@
 <button id="request" hidden>发起本地演练</button>
 <button id="approve" hidden>仅批准本次演练 · 最长 30 秒</button>
 <p>只批准当前一次请求。离开页面将请求停止，心跳中断约 4 秒后服务退出。也可用模块操作按钮停止。演练不采集。</p>
+<section id="network" aria-live="polite">
+<h3>NAS 合成连接</h3>
+<p>仅在你点击后连接 NAS。手机的 <code>phone-main</code> 身份由私有证书认证；不会采集屏幕、录音或注入输入。</p>
+<h2 role="status" id="net-status">NAS 未连接</h2>
+<button id="net-connect" hidden>连接 NAS · 仅合成转发</button>
+<p id="net-consent" hidden>已认证客户端请求建立合成转发会话。批准后只在这次会话内原样回显测试字节，最长 45 秒等待你的决定。离开本页或停止服务都会断开。</p>
+<button id="net-allow" hidden>仅批准本次合成转发</button>
+<button id="net-deny" hidden>拒绝本次请求</button>
+<button id="net-stop-session" hidden>停止本次合成会话</button>
+<button id="net-stop" hidden>断开 NAS</button>
+</section>
 </main>
 <div id="pad" hidden>
 <header>AFDS　 /　 仅限本页</header>

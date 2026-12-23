@@ -3,15 +3,16 @@ const el = id => document.getElementById(id);
 const agent = "umask 077; ulimit -c 0 && /data/adb/modules/afds/bin/afds-agent ";
 const commands = Object.freeze({
   visible: agent+"visible", request: agent+"request", approve: agent+"approve",
-  stop: agent+"stop", start: "sh /data/adb/modules/afds/service.sh"
+  stop: agent+"stop", halt: agent+"halt", start: "sh /data/adb/modules/afds/service.sh"
 });
 const names = {idle:"空闲 · 未授权",pending:"等待本人批准",authorized:"演练授权中",stopped:"已停止"};
 Object.assign(names,{"ui-pending":"等待操作授权","ui-active":"本地受限测试中"});
-let seq=0, pending=false;
+let seq=0, pending=false, agentState="unknown";
 const scopes={"ask-png":"单张截图","ask-batch":"连续 30 张截图","ask-video":"60 秒屏幕视频"};
 Object.assign(names,{capturing:"正在截图",recording:"正在录屏"});
 let ticket="";
 function render(state) {
+  agentState=state;
   const match=/^(ask-png|ask-batch|ask-video):([a-f0-9]{32})$/.exec(state);
   ticket=match?match[2]:"";
   el("allow").hidden=!ticket;
@@ -21,12 +22,13 @@ function render(state) {
   el("begin").hidden=state!=="idle";
   el("approve").hidden=state!=="pending";
   el("start").hidden=state!=="stopped";
+  renderNet();
 }
 function send(op) {
   const grant=op==="allow" && ticket && !document.hidden;
-  if ((!Object.hasOwn(commands,op) && !grant) || (pending && op!=="stop")) return;
+  if ((!Object.hasOwn(commands,op) && !grant) || (pending && op!=="stop" && op!=="halt")) return;
   const command=grant?agent+"allow-"+ticket:commands[op];
-  if(grant || op==="stop"){ticket="";el("allow").hidden=true;}
+  if(grant || op==="stop" || op==="halt"){ticket="";el("allow").hidden=true;}
   pending=true;
   const n=++seq, key="afds_cb_"+n;
   const finish=state=>{
@@ -41,8 +43,88 @@ function send(op) {
   try {window.ksu.exec(command,"{}",key);}
   catch {finish("unknown");}
 }
-for(const op of ["start","request","approve","allow","stop"]) el(op).onclick=()=>send(op);
+for(const op of ["start","request","approve","allow"]) el(op).onclick=()=>send(op);
+el("stop").onclick=()=>send("halt");
+let netBusy=false, netSeq=0, netState="net-stopped", netInflight="", allowArmed="", allowArmedAt=0;
+const netWords=/^(?:net-(?:start|stop|stop-session|status)|net-(?:allow|deny)-[a-f0-9]{32})$/;
+const netNames={
+  "net-stopped":"NAS 未连接", "net-connecting":"正在连接 NAS…",
+  "net-online":"NAS 已连接 · 在线",
+  "net-approving":"已批准，等待 NAS 确认…",
+  "net-error":"连接失败或已断开 · 请重试", "unknown":"网络状态未知"
+};
+function renderNet() {
+  const pending=/^net-pending:([a-f0-9]{32})$/.exec(netState);
+  const approving=/^net-approving:([a-f0-9]{32})$/.exec(netState);
+  const active=/^net-active:([a-f0-9]{64})$/.exec(netState);
+  const stopping=/^net-stopping:([a-f0-9]{64})$/.exec(netState);
+  const reconnecting=/^net-reconnecting:\d+:\d+$/.exec(netState);
+  if(!pending||allowArmed!==pending[1])allowArmed="";
+  const deciding=/^net-(?:allow-|deny-|stop-session$|stop$)/.test(netInflight);
+  const connected=netState.startsWith("net-online")||pending||approving||active||stopping||reconnecting;
+  const service=agentState!=="stopped"&&agentState!=="unknown";
+  let text=netNames[netState];
+  if(pending)text="有远程合成转发请求等待你决定";
+  if(approving)text="已批准，等待 NAS 确认…";
+  if(active)text="合成转发会话进行中 · 只回显测试字节";
+  if(stopping)text="正在停止合成会话…";
+  if(reconnecting)text="NAS 连接中断 · 按策略重连中…";
+  el("net-status").textContent=text??"网络状态未知";
+  el("net-connect").hidden=!service||!(netState==="net-stopped"||netState==="net-error"||netState==="unknown");
+  el("net-stop").hidden=!connected||deciding;
+  el("net-consent").hidden=!pending||document.hidden||deciding;
+  el("net-allow").hidden=!pending||document.hidden||deciding;
+  el("net-deny").hidden=!pending||document.hidden||deciding;
+  el("net-stop-session").hidden=!active||document.hidden||deciding;
+  el("net-allow").textContent=allowArmed?"再次点击确认 · 仅批准本次":"仅批准本次合成转发";
+}
+function netSend(word) {
+  if(!netWords.test(word))return;
+  // Background status polling must never swallow an explicit owner command.
+  // A real command preempts an in-flight poll; its stale callback is ignored
+  // by the sequence check below.
+  if(netBusy){
+    if(netInflight==="net-status"&&word!=="net-status"){netBusy=false;netInflight="";}
+    else return;
+  }
+  if(word.startsWith("net-allow-")||word.startsWith("net-deny-")){
+    const match=/^net-pending:([a-f0-9]{32})$/.exec(netState);
+    if(!match||!word.endsWith(match[1])||document.hidden)return;
+  }
+  if(word==="net-stop-session"&&!/^net-active:[a-f0-9]{64}$/.test(netState))return;
+  // Hide decision controls before the async root callback. These are optimistic
+  // display states; a rejected/stale command is corrected by the next poll.
+  if(word.startsWith("net-allow-"))netState="net-approving:"+word.slice("net-allow-".length);
+  if(word.startsWith("net-deny-"))netState="net-online";
+  if(word==="net-stop-session"&&/^net-active:/.test(netState))netState="net-stopping:"+netState.slice("net-active:".length);
+  netBusy=true; netInflight=word; renderNet();
+  const n=++netSeq,key="afds_net_"+n;
+  const finish=(rc,out)=>{
+    delete window[key];
+    clearTimeout(timer);
+    if(n!==netSeq)return;
+    netBusy=false; netInflight="";
+    if(word==="net-status"){netState=rc===0?String(out).trim():"unknown";renderNet();}
+    else netPoll();
+  };
+  const timer=setTimeout(()=>finish(1,""),1600);
+  window[key]=(rc,out)=>finish(rc,out);
+  try {window.ksu.exec(agent+word,"{}",key);}
+  catch {finish(1,"");}
+}
+function netPoll(){if(!netBusy&&!document.hidden)netSend("net-status");}
+el("net-connect").onclick=()=>netSend("net-start");
+el("net-stop").onclick=()=>netSend("net-stop");
+el("net-allow").onclick=(event)=>{
+  if(!event||event.isTrusted!==true||document.hidden)return;
+  const m=/^net-pending:([a-f0-9]{32})$/.exec(netState);if(!m)return;
+  if(allowArmed===m[1]&&Date.now()-allowArmedAt<5000){allowArmed="";netSend("net-allow-"+m[1]);return;}
+  allowArmed=m[1];allowArmedAt=Date.now();renderNet();
+};
+el("net-deny").onclick=()=>{const m=/^net-pending:([a-f0-9]{32})$/.exec(netState);if(m)netSend("net-deny-"+m[1]);};
+el("net-stop-session").onclick=()=>netSend("net-stop-session");
 document.addEventListener("visibilitychange",()=>send(document.hidden?"stop":"visible"));
 window.addEventListener("pagehide",()=>send("stop"));
 setInterval(()=>{if(!document.hidden)send("visible");},1000);
+setInterval(netPoll,1000);
 if(!document.hidden)send("visible");

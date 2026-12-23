@@ -322,8 +322,10 @@ enum ServerWire {
     SessionPending(SessionPendingWire),
     SessionRequested(SessionRequestedWire),
     SessionApproved(SessionApprovedWire),
-    SessionDenied(SessionDeniedWire),
-    SessionExpired(SessionExpiredWire),
+    // Denied and expired have identical wire fields; their kind is the only
+    // discriminator. Keeping them in separate untagged variants makes the
+    // first variant greedily consume the second one's messages.
+    SessionOutcome(SessionOutcomeWire),
     SessionStopped(SessionStoppedWire),
 }
 
@@ -395,22 +397,20 @@ struct SessionApprovedWire {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SessionDeniedWire {
+struct SessionOutcomeWire {
     v: u16,
     #[serde(rename = "type")]
-    kind: String,
+    kind: SessionOutcomeKind,
     request_id: String,
     authorization_id: String,
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SessionExpiredWire {
-    v: u16,
-    #[serde(rename = "type")]
-    kind: String,
-    request_id: String,
-    authorization_id: String,
+enum SessionOutcomeKind {
+    #[serde(rename = "session.denied")]
+    Denied,
+    #[serde(rename = "session.expired")]
+    Expired,
 }
 
 #[derive(Deserialize)]
@@ -482,22 +482,18 @@ impl<'de> Deserialize<'de> for ServerMessage {
                     session: wire.session,
                 }
             }
-            ServerWire::SessionDenied(wire) => {
-                expect_kind::<D>(&wire.kind, "session.denied")?;
-                Self::SessionDenied {
+            ServerWire::SessionOutcome(wire) => match wire.kind {
+                SessionOutcomeKind::Denied => Self::SessionDenied {
                     v: wire.v,
                     request_id: wire.request_id,
                     authorization_id: wire.authorization_id,
-                }
-            }
-            ServerWire::SessionExpired(wire) => {
-                expect_kind::<D>(&wire.kind, "session.expired")?;
-                Self::SessionExpired {
+                },
+                SessionOutcomeKind::Expired => Self::SessionExpired {
                     v: wire.v,
                     request_id: wire.request_id,
                     authorization_id: wire.authorization_id,
-                }
-            }
+                },
+            },
             ServerWire::SessionStopped(wire) => {
                 expect_kind::<D>(&wire.kind, "session.stopped")?;
                 Self::SessionStopped {
@@ -716,5 +712,29 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn denied_and_expired_are_distinct_for_phone_clients() {
+        let authorization_id = "a".repeat(32);
+        let denied = ServerMessage::SessionDenied {
+            v: PROTOCOL_VERSION,
+            request_id: "request-1".into(),
+            authorization_id: authorization_id.clone(),
+        };
+        let expired = ServerMessage::SessionExpired {
+            v: PROTOCOL_VERSION,
+            request_id: "request-1".into(),
+            authorization_id: authorization_id.clone(),
+        };
+        assert_eq!(ServerMessage::from_json(&denied.to_json()).unwrap(), denied);
+        assert_eq!(
+            ServerMessage::from_json(&expired.to_json()).unwrap(),
+            expired
+        );
+        let wrong_kind = format!(
+            r#"{{"v":1,"type":"session.cancelled","request_id":"request-1","authorization_id":"{authorization_id}"}}"#
+        );
+        assert!(ServerMessage::from_json(&wrong_kind).is_err());
     }
 }

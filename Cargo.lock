@@ -4,15 +4,29 @@ version = 4
 
 [[package]]
 name = "afds-agent"
-version = "0.4.0-dev"
+version = "0.5.0-dev"
+dependencies = [
+ "afds-nas",
+ "afds-protocol",
+ "afds-synthetic-pki",
+ "futures-util",
+ "libc",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+]
 
 [[package]]
 name = "afds-core"
-version = "0.4.0-dev"
+version = "0.5.0-dev"
 
 [[package]]
 name = "afds-nas"
-version = "0.4.0-dev"
+version = "0.5.0-dev"
 dependencies = [
  "afds-protocol",
  "afds-synthetic-pki",
@@ -32,14 +46,14 @@ dependencies = [
 
 [[package]]
 name = "afds-probe"
-version = "0.4.0-dev"
+version = "0.5.0-dev"
 dependencies = [
  "afds-core",
 ]
 
 [[package]]
 name = "afds-protocol"
-version = "0.4.0-dev"
+version = "0.5.0-dev"
 dependencies = [
  "serde",
  "serde_json",
@@ -47,7 +61,7 @@ dependencies = [
 
 [[package]]
 name = "afds-synthetic-pki"
-version = "0.4.0-dev"
+version = "0.5.0-dev"
 dependencies = [
  "hex",
  "rcgen",
