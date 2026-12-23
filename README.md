@@ -9,7 +9,7 @@
 
 ![AFDS 工作方式](docs/images/overview.svg)
 
-> 当前正式版本：**1.0.0**（Android versionCode 10）。这是所有者自验版；详见 [CHANGELOG](CHANGELOG.md) 和 [P1-G 发布记录](docs/acceptance/P1-G.md)。
+> 当前正式版本：**1.1.0**（Android versionCode 11；默认全部功能自动批准，只保留手动停止权）。这是所有者自验版；详见 [CHANGELOG](CHANGELOG.md) 和 [P1-G 发布记录](docs/acceptance/P1-G.md)。
 
 ## 你能用它做什么
 
@@ -33,24 +33,24 @@
 
 ### 1. 启动 NAS
 
-从签名发布包中取出 `AFDS-1.0.0-nas-image.tar.gz`，导入后启动（按你的路径替换挂载目录）：
+从签名发布包中取出 `AFDS-1.1.0-nas-image.tar.gz`，导入后启动（按你的路径替换挂载目录）：
 
 ```bash
-gzip -dc AFDS-1.0.0-nas-image.tar.gz | docker load
+gzip -dc AFDS-1.1.0-nas-image.tar.gz | docker load
 docker run -d --name afds-nas --restart unless-stopped \
   --user 65532:65532 --read-only --cap-drop ALL --security-opt no-new-privileges:true \
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777 \
   --memory 128m --cpus 0.5 --pids-limit 64 \
   -v /your/afds/config:/etc/afds:ro \
   -v /your/afds/logs:/var/log/afds \
-  -p 49157:49157 afds-nas:1.0.0
+  -p 49157:49157 afds-nas:1.1.0
 ```
 
 `config` 目录需要放 NAS 的服务证书、私钥和身份策略。配置字段与最小示例见 [NAS 文档](docs/nas.md)。
 
 ### 2. 安装手机模块
 
-1. 在模块管理器里安装 `AFDS-1.0.0-arm64.zip`，重启手机。
+1. 在模块管理器里安装 `AFDS-1.1.0-arm64.zip`，重启手机。
 2. 把手机证书（CA、客户端证书、私钥）和 `config.json` 放入手机 `/data/adb/afds/network/`，保持 `root:root`，目录 `0700`、文件 `0600`。
 3. 打开模块 WebUI，可在页面里查看连接状态、批准真实请求、设置应用黑名单和隐私配置。
 
@@ -143,7 +143,7 @@ SDK 详细说明见 [Python SDK README](sdk/python/README.md)。
 
 ## 下载、许可与文档
 
-- **正式发布包**：`dist/release/AFDS-1.0.0/`（本地产物，不入 Git；由 `tools/release.py` 生成，含 SHA-256 与 Ed25519 签名）
+- **正式发布包**：`dist/release/AFDS-1.1.0/`（本地产物，不入 Git；由 `tools/release.py` 生成，含 SHA-256 与 Ed25519 签名）
 - **许可证**：[LicenseRef-MITNC-1.0](LICENSE)，非商业源码许可，**不是 OSI 开源许可**；商业用途需另行书面授权
 - **第三方依赖声明**：发布包内 `THIRD_PARTY_NOTICES.md`、`licenses/`、`sbom.cdx.json`
 - **MCP**：[docs/mcp.md](docs/mcp.md)
