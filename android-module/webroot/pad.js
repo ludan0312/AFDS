@@ -113,7 +113,7 @@
       const ready=await invoke("ui-begin");
       guard(id);
       if(!/^ready-[a-f0-9]{32}$/.test(ready))throw Error();
-      message.textContent="待本人批准 · 最长 120 秒";
+      message.textContent="待本人批准 · 最长 45 秒";
       approve.hidden=false;
       approve.onclick=ev=>{
         if(!ev.isTrusted || id!==session || approve.hidden)return;

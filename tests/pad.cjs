@@ -37,6 +37,7 @@ async function test(mode) {
   await get("begin").onclick({isTrusted:false});
   assert.equal(calls.length,0);
   await get("begin").onclick({isTrusted:true});
+  assert.equal(get("message").textContent,"待本人批准 · 最长 45 秒");
   get("consent").onclick({isTrusted:false});
   assert.equal(calls.length,1);
   get("consent").onclick({isTrusted:true});
