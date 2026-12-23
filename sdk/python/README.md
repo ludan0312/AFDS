@@ -1,6 +1,6 @@
 # AFDS Python SDK（P1-E2b 采集/控制扩展）
 
-版本 `0.2.0-dev`，针对 AFDS NAS v1 协议。保留 `synthetic.relay`（P1-E1）兼容 API；另新增 `request_real_session` / `open_real_media` 用于**本人逐次批准**的真实会话。后续源码默认请求 `capture.snapshot` + `capture.stream` + `ui.action`；已部署的 versionCode 8 只支持 snapshot+action，向其请求 stream 会因设备未声明能力而不可用，可在 `request_real_session(..., scopes=("capture.snapshot","ui.action"))` 明确只请求旧能力。还没有音频、MCP（将在后续增量加入）、文件上传或公网功能。运行时只用 Python 3.13 标准库（`ssl`、`socket`、`json`、`secrets`、`base64` 等），不依赖第三方 pip 包。
+版本 `0.2.0-dev`，针对 AFDS NAS v1 协议。保留 `synthetic.relay`（P1-E1）兼容 API；另新增 `request_real_session` / `open_real_media` 用于**本人逐次批准**的真实会话。后续源码默认请求 `capture.snapshot` + `capture.stream` + `ui.action`；已部署的 versionCode 8 只支持 snapshot+action，向其请求 stream 会因设备未声明能力而不可用，可在 `request_real_session(..., scopes=("capture.snapshot","ui.action"))` 明确只请求旧能力。新增 stdio [MCP 适配器](../../docs/mcp.md)（`python -m afds_sdk.mcp`），仍然没有音频、文件上传或公网功能。运行时只用 Python 3.13 标准库（`ssl`、`socket`、`json`、`secrets`、`base64` 等），不依赖第三方 pip 包。
 
 本工位暂不提供发布打包元数据；把 `sdk/python` 加入 `PYTHONPATH`（或 `sys.path`）后导入 `afds_sdk`。发布打包、类型存根和最终许可声明留到后续发布收口。
 

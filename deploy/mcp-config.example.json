@@ -1,0 +1,9 @@
+{
+  "host": "afds.example.com",
+  "port": 49157,
+  "server_hostname": "afds.example.com",
+  "cafile": "/path/to/server-ca.pem",
+  "certfile": "/path/to/admin-laptop.crt.pem",
+  "keyfile": "/path/to/admin-laptop.key.pem",
+  "timeout": 10.0
+}
