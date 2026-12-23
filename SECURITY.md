@@ -1,10 +1,10 @@
 # 安全与隐私边界
 
-## P1-E2b 真实采集/受限控制（实现中，未部署/未安装/未验收）
+## P1-E2b 真实采集/受限控制（真机自验完成，待所有者最终确认）
 
 工作区新增 `capture.snapshot` 与 `ui.action`（`capture.stream` 仍未实现）。真实 scope 不会由 `auto_approve_synthetic` 自动批准；即使自动合成模式开启，真实请求仍需本人在带 `:r` 标记的 WebUI 提示上二次确认，批准后状态 `net-active:<sid>:r`。手机媒体帧从合成 opaque echo 切换为受 scope 约束的 JSON 命令：只允许获得 `capture.snapshot` 的 `snapshot`、获得 `ui.action` 的有限 `tap`/`swipe`/`back`/`home`/`launch`。`launch` 默认允许任意合法包名，但拒绝 root-owned `config.json` 的 `blocked_packages` 黑名单（默认空，可在 WebUI“应用黑名单”手动设置，最多 64 个，保存后原子写入 0600 配置并对下一次 `launch` 立即生效）。黑名单不是权限隔离：不列入黑名单的任意应用都能在本次批准会话启动，仍不能文本输入、shell、路径、长按/多指或任意读取应用数据。
 
-真实截图最高 16 MiB，PNG 经 Base64 分块在批准会话的媒体 WSS 内发送；画面与操作内容不得写入仓库、NAS/手机状态日志、截图文件或第三方。截图/操作可能含敏感内容，只用于所有者明确批准的会话和本地验收；测试结束不留文件。手机在真实会话里调用系统 `screencap`/`input`/`monkey` 是本机 root 操作，不进入合成 scope。NAS 仍不解码真实媒体命令、只转发二进制，因此画面在 NAS 内存中为明文（D03）。**当前仅离线源码/测试，新 NAS 未部署、新 Android versionCode 8 未安装，真机 QQ 验收未开始；不要将本地测试写成产品通过。**
+真实截图最高 16 MiB，PNG 经 Base64 分块在批准会话的媒体 WSS 内发送；画面与操作内容不得写入仓库、NAS/手机状态日志、截图文件或第三方。截图/操作可能含敏感内容，只用于所有者明确批准的会话和本地验收；测试结束临时截图已删除。手机在真实会话里调用系统 `screencap`/`input`/`monkey` 是本机 root 操作，不进入合成 scope。NAS 仍不解码真实媒体命令、只转发二进制，因此画面在 NAS 内存中为明文（D03）。**真机已按本人逐次批准完成截图、打开 QQ、进入 QQ 空间与手动停止自验；不构成 P1-F/G 公网加固验收，真实 scope 的 WebUI 按钮点击路径由 UI 模拟+本地 owner CLI 真机验证。**
 
 ## P1-E2a 手机出站合成接入（真机自验完成，待所有者确认）
 

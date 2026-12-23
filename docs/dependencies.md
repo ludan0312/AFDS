@@ -1,8 +1,8 @@
 # 依赖登记
 
-## P1-E2b 新增（源码/本地构建，未部署）
+## P1-E2b 新增（已真机自验）
 
-`afds-agent` 的 Android `network` 特性新增直接依赖 `base64 0.23.1`（已在 P1-D 锁定图中的现有版本，用于经批准会话的 PNG 分块；只在 `network` 选项启用，不进入 musl 本地模拟/默认 host 构建），其余沿用已登记 crate；`Cargo.lock` 最终 SHA-256 `e36ad3a97fdf9b081a59332920abc74c566d17cb325e89e8135f82dab95a337b`。`cargo-audit 0.23.0` 重新扫描仍为 1689 条公告/120 个依赖、退出 0。Python SDK 源码版本升为 `0.2.0-dev`，仍只用标准库（新增只使用 `base64` 标准库）；无新增 pip/npm 包。E2b 源码/本地产物未上传 Unraid、未安装手机；许可证归集/签名仍归 P1-G。
+`afds-agent` 的 Android `network` 特性新增直接依赖 `base64 0.23.1`（已在 P1-D 锁定图中的现有版本，用于经批准会话的 PNG 分块；只在 `network` 选项启用，不进入 musl 本地模拟/默认 host 构建），其余沿用已登记 crate；`Cargo.lock` 最终 SHA-256 `e36ad3a97fdf9b081a59332920abc74c566d17cb325e89e8135f82dab95a337b`。`cargo-audit 0.23.0` 重新扫描仍为 1689 条公告/120 个依赖、退出 0。Python SDK 源码版本升为 `0.2.0-dev`，仍只用标准库（新增只使用 `base64` 标准库）；无新增 pip/npm 包。E2b NAS 镜像已部署到 Unraid，versionCode 8 模块已安装并真机自验；许可证归集/签名仍归 P1-G。
 
 ## P1-E2a 新增（2026-12-23）
 

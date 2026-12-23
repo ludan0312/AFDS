@@ -8,7 +8,7 @@ P1-E1 新增同目录的 Python SDK（[用法与边界](../sdk/python/README.md)
 
 > **后续实机状态（2026-12-23，P1-E2a）。** 所有者已授权把 P1-D 镜像部署到自有 Unraid，并自行做了公网入口转发；手机端 0.5.0-dev 以 `phone-main` 私有 mTLS 身份连接，只做 `synthetic.relay` 回显。默认手机配置仍是手动连接并逐次批准；**所有者最终明确要求部署启用自动模式：开机自动连接、自动批准合成回显，直到本人手动停止**（仅合成，不涉及真实采集/输入）。**已部署的 NAS 二进制仍是上述 P1-D 0.4.0-dev 归档（二进制 SHA-256 `76f936…206a`），没有因 P1-E2a 重建。** 当前源码工作区已升到 0.5.0-dev，并修改了共享协议库的 `session.denied` 判别；这不改变已部署服务端的线协议，只是手机 Rust 客户端现在能正确区分 `session.expired`。下面“仅回环、未接真实手机/Unraid、未公网”等描述保留为 P1-D 验收当时边界；实际部署、接入与自验见 [P1-E2a 记录](acceptance/P1-E2a.md)。公网暴露由所有者操作，不属于 P1-F/G 安全验收。
 
-> **P1-E2b 工作区（未部署）：** 源码扩展 `capture.snapshot`/`ui.action` 能力并本地构建 `afds-nas:0.5.0-dev-e2b-local`，但该镜像**没有上传到 Unraid，也没有替换正在运行的 P1-D 0.4.0-dev 容器**。真实 scope 仍要求手机逐次批准，服务端媒体保持 opaque relay；详见 [P1-E2b 进度](acceptance/P1-E2b.md) 与更新后的协议文档。
+> **P1-E2b 已部署并真机自验：** Unraid 运行 `afds-nas:0.5.0-dev-e2b-local`（镜像 ID `894330…`，二进制 SHA-256 `94239c…b8eac`），容器保留原只读/非 root/内存/CPU/挂载/端口/健康检查加固；旧 `afds-nas:0.4.0-dev-reproducible` 镜像保留作回滚。真实 scope 仍要求手机逐次批准，服务端媒体保持 opaque relay；详见 [P1-E2b 记录](acceptance/P1-E2b.md) 与更新后的协议文档。
 
 ## 构建
 
