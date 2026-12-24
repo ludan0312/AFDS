@@ -1,3 +1,12 @@
+# AFDS 1.1.2 — 许可证纠错版
+
+发布日期：2026-12-24。功能与 1.1.0/1.1.1 相同，本版只纠正许可证及重新发行。
+
+- **纠错说明：** 1.0.0–1.1.1 的 `LICENSE` 错误地自行写成 “AFDS Non-Commercial License 1.0”，把 “MITNC/NC” 误释为 Non-Commercial，并加入禁止商业使用限制；这不是项目所有者的真实授权意图。旧 tag、commit 与已发布签名资产保留不改写，旧 GitHub Release 说明已标注错误并指向本版。
+- **正确许可证：** 逐字采用 [the-shop/mitnc](https://github.com/the-shop/mitnc) commit `5230ebdd3ca877695d18482a0c079fd1074df595` 的 **MIT + NO CLAUDE License (MITNC-1.0)** 正文，仅按上游说明把版权行替换为 `Copyright (c) 2026 ludan0312`。不是 Non-Commercial；允许非排除方商用，只排除 Anthropic, PBC 及其定义范围内的关联方、代其行事者和其爬虫/训练/评估等自动化系统。因针对性主体限制属于 source-available，不是 OSI 开源或 FSF 自由软件。SPDX 自定义标识仍为 `LicenseRef-MITNC-1.0`（与上游一致）。
+- 元数据：`Cargo.toml` 按上游说明仅保留 `license-file = "LICENSE"`，删除 `license = ...`；Python SDK `__license__` 与 MCP serverVersion 更新；Android 模块 ZIP 现在包含 `LICENSE` 并升级到 1.1.2 / versionCode 12；NAS 镜像标签/版本为 1.1.2，并在镜像内 `/usr/share/doc/afds/LICENSE` 包含原文；SBOM 根组件/发布 manifest 增加正确的许可证与上游归属字段。第三方依赖、引用组件和其许可证没有重新授权。
+- 发行：`AFDS-1.1.2-arm64.zip`、`afds-nas:1.1.2`、完整签名发布归档、SHA256SUMS、Ed25519 签名和 SBOM 重新生成；旧 1.1.0/1.1.1 资产不覆盖。
+
 # AFDS 1.1.1 — SDK/MCP 热修
 
 发布日期：2026-12-23。Android 与 NAS 仍为 1.1.0，无需重新安装手机模块或替换 NAS 镜像。

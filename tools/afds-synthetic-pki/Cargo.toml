@@ -3,6 +3,7 @@ name = "afds-synthetic-pki"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license-file.workspace = true
 
 [dependencies]
 hex = "0.4.3"

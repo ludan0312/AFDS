@@ -3,6 +3,7 @@ name = "afds-probe"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license-file.workspace = true
 
 [dependencies]
 afds-core = { path = "../../crates/afds-core" }

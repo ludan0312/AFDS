@@ -1,6 +1,6 @@
 id=afds
 name=Autopilot Flight Director System
-version=1.1.0
-versionCode=11
+version=1.1.2
+versionCode=12
 author=AFDS
 description=P1-E2c 帧流/文本/隐私配置 · 仅本人批准的会话 · 手动停止

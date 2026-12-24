@@ -3,6 +3,7 @@ name = "afds-protocol"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license-file.workspace = true
 
 [dependencies]
 serde = { version = "1.0.230", features = ["derive"] }

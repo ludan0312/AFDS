@@ -50,7 +50,8 @@ def build_notices(packages: list[dict], out: Path) -> None:
 
 def sbom(packages: list[dict], version: str) -> dict:
     return {"bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
-            "metadata": {"component": {"type": "application", "name": "AFDS", "version": version}},
+            "metadata": {"component": {"type": "application", "name": "AFDS", "version": version,
+                                        "licenses": [{"license": {"name": "LicenseRef-MITNC-1.0"}}]}},
             "components": [{"type": "library", "name": p["name"], "version": p["version"],
                             "licenses": [{"license": {"name": p.get("license") or "NOASSERTION"}}]} for p in sorted(packages, key=lambda x: x["name"])]}
 
@@ -144,7 +145,11 @@ def make(args: argparse.Namespace) -> int:
     with open(archive, "wb") as raw:
         with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as gz:
             with tarfile.open(fileobj=gz, mode="w") as tar:
-                add_bytes(tar, "manifest.json", json.dumps({"name": "AFDS", "version": version, "license": "LicenseRef-MITNC-1.0", "built_utc": "2026-12-23T00:00:00Z"}, indent=2).encode())
+                add_bytes(tar, "manifest.json", json.dumps({"name": "AFDS", "version": version,
+                    "license": "LicenseRef-MITNC-1.0", "license_name": "MIT + NO CLAUDE License (MITNC-1.0)",
+                    "license_upstream": "https://github.com/the-shop/mitnc",
+                    "license_upstream_commit": "5230ebdd3ca877695d18482a0c079fd1074df595",
+                    "built_utc": "2026-12-24T00:00:00Z"}, indent=2).encode())
                 add_tree(tar, release / "payload", "AFDS")
     sums = []
     for p in sorted(release.iterdir()):

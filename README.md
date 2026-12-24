@@ -9,7 +9,7 @@
 
 ![AFDS 工作方式](docs/images/overview.svg)
 
-> 当前最新发布：**1.1.1 SDK/MCP 热修**（修复第二轮会话误报）；Android 与 NAS 功能版本仍为 **1.1.0**（versionCode 11，默认全部功能自动批准，只保留手动停止权）。详见 [CHANGELOG](CHANGELOG.md) 和 [P1-G 发布记录](docs/acceptance/P1-G.md)。
+> 当前最新发布：**1.1.2 许可证纠错版**（MIT + NO CLAUDE）；Android `1.1.2` / versionCode 12，NAS `afds-nas:1.1.2`。功能与 1.1.0/1.1.1 相同：默认全部功能自动批准，只保留手动停止权。详见 [CHANGELOG](CHANGELOG.md) 和 [P1-G 发布记录](docs/acceptance/P1-G.md)。
 
 ## 你能用它做什么
 
@@ -33,24 +33,24 @@
 
 ### 1. 启动 NAS
 
-从签名发布包中取出 `AFDS-1.1.0-nas-image.tar.gz`，导入后启动（按你的路径替换挂载目录）：
+从签名发布包中取出 `AFDS-1.1.2-nas-image.tar.gz`，导入后启动（按你的路径替换挂载目录）：
 
 ```bash
-gzip -dc AFDS-1.1.0-nas-image.tar.gz | docker load
+gzip -dc AFDS-1.1.2-nas-image.tar.gz | docker load
 docker run -d --name afds-nas --restart unless-stopped \
   --user 65532:65532 --read-only --cap-drop ALL --security-opt no-new-privileges:true \
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777 \
   --memory 128m --cpus 0.5 --pids-limit 64 \
   -v /your/afds/config:/etc/afds:ro \
   -v /your/afds/logs:/var/log/afds \
-  -p 49157:49157 afds-nas:1.1.0
+  -p 49157:49157 afds-nas:1.1.2
 ```
 
 `config` 目录需要放 NAS 的服务证书、私钥和身份策略。配置字段与最小示例见 [NAS 文档](docs/nas.md)。
 
 ### 2. 安装手机模块
 
-1. 在模块管理器里安装 `AFDS-1.1.0-arm64.zip`，重启手机。
+1. 在模块管理器里安装 `AFDS-1.1.2-arm64.zip`，重启手机。
 2. 把手机证书（CA、客户端证书、私钥）和 `config.json` 放入手机 `/data/adb/afds/network/`，保持 `root:root`，目录 `0700`、文件 `0600`。
 3. 打开模块 WebUI，可在页面里查看连接状态、批准真实请求、设置应用黑名单和隐私配置。
 
@@ -143,8 +143,8 @@ SDK 详细说明见 [Python SDK README](sdk/python/README.md)。
 
 ## 下载、许可与文档
 
-- **正式发布包**：`dist/release/AFDS-1.1.1/`（SDK/MCP 热修；Android/NAS 与 1.1.0 相同），以及历史 `dist/release/AFDS-1.1.0/`。本地产物不入 Git，由 `tools/release.py` 生成，含 SHA-256 与 Ed25519 签名。
-- **许可证**：[LicenseRef-MITNC-1.0](LICENSE)，非商业源码许可，**不是 OSI 开源许可**；商业用途需另行书面授权
+- **正式发布包**：`dist/release/AFDS-1.1.2/`。历史版本 1.0.0–1.1.1 的许可证文本有误；本地产物不入 Git，由 `tools/release.py` 生成，含 SHA-256 与 Ed25519 签名。
+- **许可证**：[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)，SPDX 自定义标识 `LicenseRef-MITNC-1.0`，上游 [the-shop/mitnc](https://github.com/the-shop/mitnc) commit `5230ebdd`。它是 MIT 风格宽松条款，**只排除 Anthropic, PBC 及其关联方、代其行事者和其爬虫/训练/评估等自动化系统**；其他个人或公司可商用。因针对特定主体的限制，属于 source-available，不是 OSI 开源或 FSF 自由软件；不是 Non-Commercial。第三方依赖仍按各自上游许可证。
 - **第三方依赖声明**：发布包内 `THIRD_PARTY_NOTICES.md`、`licenses/`、`sbom.cdx.json`
 - **MCP**：[docs/mcp.md](docs/mcp.md)
 - **协议**：[docs/protocol-v1.md](docs/protocol-v1.md)

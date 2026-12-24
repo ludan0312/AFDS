@@ -7,7 +7,7 @@ import zipfile
 from verify import ROOT, TARGET, NDK, run, require
 
 MODULE = ROOT / "android-module"
-FILES = ("module.prop", "customize.sh", "service.sh", "action.sh", "uninstall.sh",
+FILES = ("LICENSE", "module.prop", "customize.sh", "service.sh", "action.sh", "uninstall.sh",
          "webroot/index.html", "webroot/app.js", "webroot/pad.js", "webroot/style.css")
 VERSION = next(
     line.removeprefix("version=")
@@ -24,7 +24,7 @@ def archive(binary):
             item = zipfile.ZipInfo(name)
             item.create_system = 3
             item.external_attr = (0o100700 if name.endswith(".sh") or name.startswith("bin/") else 0o100644) << 16
-            data = binary.read_bytes() if name.startswith("bin/") else (MODULE/name).read_bytes()
+            data = binary.read_bytes() if name.startswith("bin/") else ((ROOT / name) if name == "LICENSE" else (MODULE/name)).read_bytes()
             if not name.startswith("bin/"):
                 require(b"\r" not in data and data.endswith(b"\n"), "invalid line endings")
             z.writestr(item, data, compress_type=zipfile.ZIP_DEFLATED)

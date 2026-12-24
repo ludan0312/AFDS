@@ -17,7 +17,7 @@ from typing import Any, Callable
 
 from .client import NasClient, REAL_SCOPES, Session
 
-SERVER_VERSION = "1.1.1"
+SERVER_VERSION = "1.1.2"
 PROTOCOL_VERSION = "2024-11-05"
 
 
