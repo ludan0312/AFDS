@@ -88,7 +88,7 @@ PYTHONPATH=sdk/python \
 python -m afds_sdk.mcp
 ```
 
-支持 MCP 的客户端会看到：`afds_device_status`、`afds_real_session_start/end`、`afds_snapshot`、`afds_stream`、`afds_act`。**1.1.0 默认自动批准真实会话，无需在手机确认；仅保留你的手动停止权。**
+支持 MCP 的客户端会看到：`afds_device_status`、`afds_real_session_start/end`、`afds_snapshot`、`afds_stream`、`afds_act`。**1.1.x 默认自动批准真实会话，无需在手机确认；仅保留你的手动停止权。**
 
 不知道怎么让 AI 用？把 [AFDS Skill](skills/afds/SKILL.md) 放进 AI 的技能目录，或把 [创建技能提示词](skills/README.md) 交给它。
 
@@ -117,7 +117,7 @@ SDK 详细说明见 [Python SDK README](sdk/python/README.md)。
 2. 手机收到请求后**默认自动批准**，立即生效（不再要求逐次点击）
 3. AI 只能在该会话里请求 `snapshot`、`stream`、点击/滑动/按键/文本/打开应用
 4. 你可以随时在页面点“停止本次真实控制会话”，或点“立即停止”终止整个服务；之后不自动重连
-5. 1.1.0 默认全部可用；只有显式配置某个自动字段为 `false` 才回到逐次手动批准
+5. 1.1.x 默认全部可用；只有显式配置某个自动字段为 `false` 才回到逐次手动批准
 
 真实权限有独立的 scope：`capture.snapshot`（单张截图）、`capture.stream`（有界 PNG 帧流）、`ui.action`（点击、滑动、返回/主页/回车、文本输入、打开应用）。`capture.stream` 是受控的 PNG 帧流，不是 H264 视频，也没有音频。
 
@@ -141,6 +141,17 @@ SDK 详细说明见 [Python SDK README](sdk/python/README.md)。
 | `net-reconnecting:*` | 按配置重试连接（不恢复旧会话） |
 | `net-stopped` | 已主动断开，不会自动重连 |
 
+## 已知问题与稳定性提示（2026-12-29 连续操作测试）
+
+以下只记录系统层问题，不记录测试内容/题目。完整接手排查范围见 [Codex 交接文档](docs/handoff-codex.md)。
+
+- **必须经由代理/特定网络路径才能连上 NAS（未解决，优先）：** 2026-12-29 测试中，手机关闭代理直连时显示“NAS 连接中断”；同一时间 Unraid 的 `afds-nas` 容器 `healthy`、`RestartCount=0`，代理网络下对公网入口的 TLS 1.3 握手成功。根因尚未确认，可能是手机所在直连网络的 DNS/路由、ISP 端口可达性、NAT 回环或 IPv6 问题，不是已证实的 TLS/证书错误。不要靠关闭证书校验绕过。
+- **同一客户端证书只允许一条控制连接：** `admin-laptop` 同时被 DSH 与 Codex 的 AFDS MCP 使用时会出现 `identity_already_connected`。只保留一个 AFDS MCP 客户端，或为不同客户端配置独立证书。重连初期还可能出现短暂的 `ConnectionClosed: not connected`、`online: false / capabilities: []`，应等待 `afds_device_status` 恢复 online 后再 start。
+- **真实会话硬 TTL 约 120 秒：** 服务端不会因持续操作而延长；到期后 WebSocket 关闭，SDK 可能表现为 `ConnectionClosed: peer sent WebSocket close`。2026-12-29 服务端日志显示两会话从 `session_approved` 到 `session_stopped` 各恰好 120 秒。没有旧授权续期或自动重放；不要把这种关闭当成普通网络抖动，也不要自动重试刚才的操作。
+- **动作 `ok: true` 不等于界面已响应：** 它只表示命令已交给系统输入层；被最近任务/弹窗遮挡时点击可能无效。每次动作后必须重新 `afds_snapshot` 确认，不能只看返回值。
+- **系统最近任务/焦点抢占：** 测试中一次新会话后出现最近任务界面拦截点击；按 `back` 后原页面和选择仍在。具体触发源尚未确认。出现遮挡时先返回、重新截图再做一个动作。
+- **公式小字易受预览缩放影响：** 手机原始截图为 `1200×2608`，部分客户端的图片预览会缩放（测试中显示为 `876×1904`），上标/下标/正负号需要放大或分段核对。不要根据模糊预览盲点。
+
 ## 下载、许可与文档
 
 - **正式发布包**：`dist/release/AFDS-1.1.2/`。历史版本 1.0.0–1.1.1 的许可证文本有误；本地产物不入 Git，由 `tools/release.py` 生成，含 SHA-256 与 Ed25519 签名。
@@ -151,6 +162,7 @@ SDK 详细说明见 [Python SDK README](sdk/python/README.md)。
 - **AI Skill**：[skills/afds/SKILL.md](skills/afds/SKILL.md) 与 [技能提示词](skills/README.md)
 - **开发与验证**：[docs/development.md](docs/development.md)
 - **版本记录**：[CHANGELOG.md](CHANGELOG.md)
+- **Codex 接手文档（代理直连问题与稳定性问题）**：[docs/handoff-codex.md](docs/handoff-codex.md)
 - **验收记录**：[P1-D](docs/acceptance/P1-D.md)、[P1-E1](docs/acceptance/P1-E1.md)、[P1-E2a](docs/acceptance/P1-E2a.md)、[P1-E2b](docs/acceptance/P1-E2b.md)、[P1-E2c](docs/acceptance/P1-E2c.md)、[P1-F](docs/acceptance/P1-F.md)、[P1-G](docs/acceptance/P1-G.md)
 
 ---
