@@ -145,9 +145,11 @@ SDK 详细说明见 [Python SDK README](sdk/python/README.md)。
 
 以下只记录系统层问题，不记录测试内容/题目。完整接手排查范围见 [Codex 交接文档](docs/handoff-codex.md)。
 
+- **多客户端认证隔离（待修复，所有者要求）：** 当前 DSH、Codex、临时脚本共用 `admin-laptop` 一套客户端身份/证书，一个身份只允许一条 control 连接，因此并发会出现 `identity_already_connected`。要求改为每个用户/客户端独立证书身份、独立 pin/撤销；不能继续共享认证。修复验收见交接文档 1A。
+- **全自动、不要人工授权/重试（待修复，所有者要求）：** 手机端已默认自动批准所有 scope，但当前会话 120 秒硬到期、重连初期暂不可用、动作结果不确定时，AI 仍会停下要求“重试/确认”。要求全流程自动恢复并自动新建已批准的会话，不需要用户逐次授权或回复“重试”；**只保留所有者的手动停止权**。自动恢复前先截图，不自动重放结果不确定的点击/提交/删除。修复验收见交接文档 1B。
 - **必须经由代理/特定网络路径才能连上 NAS（未解决，优先）：** 2026-12-29 测试中，手机关闭代理直连时显示“NAS 连接中断”；同一时间 Unraid 的 `afds-nas` 容器 `healthy`、`RestartCount=0`，代理网络下对公网入口的 TLS 1.3 握手成功。根因尚未确认，可能是手机所在直连网络的 DNS/路由、ISP 端口可达性、NAT 回环或 IPv6 问题，不是已证实的 TLS/证书错误。不要靠关闭证书校验绕过。
-- **同一客户端证书只允许一条控制连接：** `admin-laptop` 同时被 DSH 与 Codex 的 AFDS MCP 使用时会出现 `identity_already_connected`。只保留一个 AFDS MCP 客户端，或为不同客户端配置独立证书。重连初期还可能出现短暂的 `ConnectionClosed: not connected`、`online: false / capabilities: []`，应等待 `afds_device_status` 恢复 online 后再 start。
-- **真实会话硬 TTL 约 120 秒：** 服务端不会因持续操作而延长；到期后 WebSocket 关闭，SDK 可能表现为 `ConnectionClosed: peer sent WebSocket close`。2026-12-29 服务端日志显示两会话从 `session_approved` 到 `session_stopped` 各恰好 120 秒。没有旧授权续期或自动重放；不要把这种关闭当成普通网络抖动，也不要自动重试刚才的操作。
+- **同一客户端证书只允许一条控制连接（临时限制，见上方待修复项）：** `admin-laptop` 同时被 DSH 与 Codex 的 AFDS MCP 使用时会出现 `identity_already_connected`。修复前临时只保留一个 AFDS MCP 客户端，或为不同客户端配置独立证书。重连初期还可能出现短暂的 `ConnectionClosed: not connected`、`online: false / capabilities: []`，应等待 `afds_device_status` 恢复 online 后再 start。
+- **真实会话硬 TTL 约 120 秒（当前限制，待自动续接修复）：** 服务端不会因持续操作而延长；到期后 WebSocket 关闭，SDK 可能表现为 `ConnectionClosed: peer sent WebSocket close`。2026-12-29 服务端日志显示两会话从 `session_approved` 到 `session_stopped` 各恰好 120 秒。当前会话不续期；修复目标是自动新建已批准的新会话且不询问用户，但不要自动重放结果不确定的点击/提交/删除，恢复后先重新截图确认。
 - **动作 `ok: true` 不等于界面已响应：** 它只表示命令已交给系统输入层；被最近任务/弹窗遮挡时点击可能无效。每次动作后必须重新 `afds_snapshot` 确认，不能只看返回值。
 - **系统最近任务/焦点抢占：** 测试中一次新会话后出现最近任务界面拦截点击；按 `back` 后原页面和选择仍在。具体触发源尚未确认。出现遮挡时先返回、重新截图再做一个动作。
 - **公式小字易受预览缩放影响：** 手机原始截图为 `1200×2608`，部分客户端的图片预览会缩放（测试中显示为 `876×1904`），上标/下标/正负号需要放大或分段核对。不要根据模糊预览盲点。
