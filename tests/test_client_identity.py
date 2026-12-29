@@ -10,7 +10,7 @@ import client_identity as enroll
 
 
 class Enrollment(unittest.TestCase):
-    def test_three_independent_clients(self):
+    def test_four_independent_clients(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             ca = root / "ca.pem"
@@ -35,6 +35,9 @@ class Enrollment(unittest.TestCase):
                 self.assertEqual(entry["id"], identity)
                 paths.add(config["keyfile"])
                 pins.update(entry["certificates_sha256"])
-            self.assertEqual((len(pins), len(paths)), (3, 3))
+            self.assertEqual((len(pins), len(paths)), (4, 4))
+            self.assertIn("admin-dsh-server", enroll.CLIENTS)
+            with self.assertRaises(ValueError):
+                enroll.profile(root, "../admin-dsh-server")
             with self.assertRaises(ValueError):
                 enroll.profile(enroll.REPO, "admin-dsh")

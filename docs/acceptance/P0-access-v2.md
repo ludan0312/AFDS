@@ -27,3 +27,14 @@ WSL Linux musl、临时 PKI、真实 TLS/WebSocket 和模拟设备。库测试 1
 本次基线为 dev.1 与 v1 策略，旧容器 afds-nas-rollback-dev1。NAS 的 AFDS 数据目录下保留 rollback-20261229-acl，含 old.tar、config.tar、container.json、image.json、config.sha256、SHA256SUMS 和两版策略。磁盘备份含敏感材料，仅供管理员使用。
 
 若需回滚，先确认无活动会话，校验本轮 SHA256SUMS，核对当前配置漂移和原身份是否仍可信。停止并改名保留 dev.2。只从已校验的 config.tar 在私有临时目录提取原 config/pki/policy.json，确认 65532:65532 和 0400，在原目录原子替换，随后将备用容器改回 afds-nas 并启动。复核健康、旧管理入口和手机重连。禁止把含新增用户的策略直接改为 v1，否则会扩大权限。若旧身份已泄露或已撤销，不得直接恢复旧策略。客户端配置切换失败时优先仅回退相应客户端。
+
+### 2026-12-29 客户端切换验收（早期记录）
+
+- 配置：Codex 与 DeepSeek Harness 的目标配置已保存；与备份逐行比较，分别仅有一行和两行变更。两个新身份的 expected_identity 及证书、密钥所在私有目录已核对。
+- 截至 08:01 UTC：DeepSeek Harness 已正常退出并重开；两次 afds_device_status 查询请求仍在处理中，尚无结果。Codex 当前交接进程尚未重载，状态查询未执行。
+- 双宿主并发、各两次状态结果及运行时加载配置差异均未验证，验收未完成。旧入口和证书保留；未撤销 admin-laptop 或修改 NAS 策略。
+- 08:02 UTC：DeepSeek Harness 的标准模式会话无 AFDS 工具；改用“AFDS 手机助手”预设的新会话后，轨迹显示两次 afds_device_status 调用，均返回 phone-main、online=true、state=ready。未启动设备控制、截图或点按。此为单宿主结果，不能作为双宿主验收通过。
+
+### 2026-12-29 收尾复核
+
+11:58 UTC，Codex 的 afds_device_status 连续两次返回 phone-main、online=true、ready。11:58 和 12:02 UTC 检查两个实际宿主的 MCP 子进程，分别读取 admin-codex 和 admin-dsh 独立路径，两个控制连接同时处于 ESTABLISHED。桌面 DSH 两次调用取自上述先前记录，未在同一时间窗口重新发起。服务器身份另行签发并验证，见[收尾记录](client-switch-handoff-2026-12-29.md)。

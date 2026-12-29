@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 REPO = Path(__file__).resolve().parents[1]
-CLIENTS = ("admin-dsh", "admin-codex", "admin-local")
+CLIENTS = ("admin-dsh", "admin-codex", "admin-local", "admin-dsh-server")
 
 
 def openssl(*args):

@@ -1,8 +1,8 @@
 # AFDS · 让你授权的 AI 安全地看屏幕、动手机
 
-多用户、多设备授权策略 v2 已上线，[三套独立身份并发登录通过](docs/acceptance/P0-access-v2.md)。Codex 与 DeepSeek Harness 仍待按 [Skydive 交接文档](docs/handoff-skydive.md) 切换配置。切网提速留待下一版本。
+多用户、多设备授权策略 v2 已上线。[Codex、桌面和服务器 DeepSeek Harness](docs/acceptance/client-switch-handoff-2026-12-29.md) 使用独立配置。切网提速留待下一版本。
 
-> 手机模块 1.1.3-dev.1，线上 NAS 中继镜像 1.1.3-dev.2。见[重启回归](docs/acceptance/P0-reconnect.md)、[P0 验收](docs/acceptance/P0-1.1.3.md) 和 [P0-1C 验收](docs/acceptance/P0-1C.md)。开发包未签名、未公开发布。
+> [v1.1.3-dev.2 预发布](https://github.com/ludan0312/AFDS/releases/tag/v1.1.3-dev.2) 包含手机模块 1.1.3-dev.1、NAS 中继镜像 1.1.3-dev.2 和签名校验清单。见[重启回归](docs/acceptance/P0-reconnect.md)、[P0 验收](docs/acceptance/P0-1.1.3.md) 和 [P0-1C 验收](docs/acceptance/P0-1C.md)。
 
 **Autopilot Flight Director System** 是一套“手机远程助手”：
 

@@ -46,6 +46,8 @@ MCP stdio 每行一个 JSON-RPC 消息，支持 `initialize`、`tools/list`、`t
 
 ## 独立身份迁移
 
+服务器版 DeepSeek Harness 使用独立的 `admin-dsh-server`。该身份的离线工具支持在 v1.1.3-dev.2 标签之后加入。请在服务器侧使用更新后的 tools/client_identity.py，按下方同一流程 request 和 finish，将身份替换为 admin-dsh-server。私有配置根目录必须位于代码仓库之外。策略 v2 还需按授权范围添加 grants，例如 `{"client":"admin-dsh-server","device":"phone-main"}`。桌面版继续使用 admin-dsh。
+
 本节为旧式离线登记方案，不具备托管续期。新部署请使用上方在线登记。
 
 1. 经所有者批准后，先在仓库外受限位置备份 NAS 策略、各客户端当前有效配置和凭据。确认有可回滚的管理通道。以下命令只处理离线文件，不访问 NAS。需要本地 OpenSSL CLI，Windows 可使用 Git 自带版本。SDK 运行时仍只用标准库。

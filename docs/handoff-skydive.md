@@ -1,5 +1,7 @@
 # Skydive 交接 · Codex 和 DeepSeek Harness 切换独立 AFDS 身份
 
+> 后续状态见[收尾验收](acceptance/client-switch-handoff-2026-12-29.md)。下文保留原迁移步骤供复核，不要重复切换。服务器版另用 admin-dsh-server。
+
 2026-12-29 更新。本文取代旧迁移计划。**NAS 已完成迁移，三套证书已签发且并发登录通过。只需切换两个客户端，勿重复签发、重建 NAS、改手机或复用共享配置。** [验收与回滚](acceptance/P0-access-v2.md)。切网提速留到下一版本。
 
 ## 1. 核对与备份
