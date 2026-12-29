@@ -1,0 +1,7 @@
+{
+  "listen": "0.0.0.0:49158",
+  "host": "afds.example.com",
+  "server_name": "afds.example.com",
+  "port": 49157,
+  "enroll_port": 49158
+}

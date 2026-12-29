@@ -18,3 +18,15 @@ android-module
 *.mp4
 *.h264
 .env
+
+**/*.pem
+**/*.key
+**/*.crt
+**/*.csr
+**/registry.json
+**/pending.json
+**/managed.json
+**/mcp.json
+**/issuer.json
+**/private
+**/secrets

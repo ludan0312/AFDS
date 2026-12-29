@@ -10,6 +10,153 @@ use support::{Harness, approve_session, expect_closed, pair, recv, send};
 use tokio::time::{Duration, timeout};
 use tokio_tungstenite::tungstenite::Message;
 
+async fn assert_busy(harness: &Harness) {
+    let mut other = support::connect_hello(
+        harness,
+        &harness.pki.client_second,
+        "client-sim-02",
+        afds_protocol::Role::Client,
+    )
+    .await
+    .unwrap();
+    send(
+        &mut other,
+        &ClientMessage::SessionRequest {
+            v: 1,
+            request_id: "competing".into(),
+            device_id: "device-sim-01".into(),
+            scopes: vec![Scope::SyntheticRelay],
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(recv(&mut other).await.unwrap(), ServerMessage::Error {
+        code: ErrorCode::DeviceBusy, request_id: Some(id), ..
+    } if id == "competing")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn grants_isolate_two_pairs_and_revoke_only_one_live_session() {
+    use afds_protocol::{Capability, Role};
+    use support::{approve_for, connect_hello, recv_error, wait_device_ready};
+    let h = Harness::start().await.unwrap();
+    let mut policy = h.pki.default_policy();
+    policy["schema_version"] = 2.into();
+    policy["grants"] = serde_json::json!([
+        {"client":"client-sim-01","device":"device-sim-01"},
+        {"client":"client-sim-02","device":"device-sim-02"}
+    ]);
+    h.write_policy(&policy).unwrap();
+    h.send_hup();
+    h.wait_log_count("config_reloaded", 1).await.unwrap();
+    let (mut a, mut x) = pair(&h).await.unwrap();
+    let mut b = connect_hello(&h, &h.pki.device_second, "device-sim-02", Role::Device)
+        .await
+        .unwrap();
+    send(
+        &mut b,
+        &ClientMessage::DeviceReady {
+            v: 1,
+            capabilities: vec![Capability::SyntheticRelay],
+        },
+    )
+    .await
+    .unwrap();
+    let mut y = connect_hello(&h, &h.pki.client_second, "client-sim-02", Role::Client)
+        .await
+        .unwrap();
+    wait_device_ready(&mut y, "device-sim-02").await.unwrap();
+    for (ws, own, other) in [
+        (&mut x, "device-sim-01", "device-sim-02"),
+        (&mut y, "device-sim-02", "device-sim-01"),
+    ] {
+        send(
+            ws,
+            &ClientMessage::DeviceStatus {
+                v: 1,
+                request_id: "list".into(),
+            },
+        )
+        .await
+        .unwrap();
+        assert!(
+            matches!(recv(ws).await.unwrap(),ServerMessage::DeviceStatus{devices,..} if devices.len()==1 && devices[0].device_id==own)
+        );
+        send(
+            ws,
+            &ClientMessage::SessionRequest {
+                v: 1,
+                request_id: "cross".into(),
+                device_id: other.into(),
+                scopes: vec![Scope::SyntheticRelay],
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(recv_error(ws).await.unwrap(), ErrorCode::UnknownDevice);
+    }
+    let first = approve_session(&mut a, &mut x, "same-id").await.unwrap();
+    let second = approve_for(&mut b, &mut y, "same-id", "device-sim-02", "client-sim-02")
+        .await
+        .unwrap();
+    assert_ne!(first, second);
+    policy["grants"].as_array_mut().unwrap().remove(0);
+    h.write_policy(&policy).unwrap();
+    h.send_hup();
+    h.wait_log_count("config_reloaded", 2).await.unwrap();
+    for ws in [&mut x, &mut a] {
+        assert!(
+            matches!(recv(ws).await.unwrap(),ServerMessage::SessionStopped{session_id,reason:StopReason::Revoked,..} if session_id==first)
+        );
+    }
+    send(
+        &mut y,
+        &ClientMessage::SessionStop {
+            v: 1,
+            session_id: second.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(recv(&mut y).await.unwrap(),ServerMessage::SessionStopped{session_id,reason,..} if session_id==second && reason!=StopReason::Revoked)
+    );
+    assert!(matches!(
+        recv(&mut b).await.unwrap(),
+        ServerMessage::SessionStopped { .. }
+    ));
+    send(
+        &mut y,
+        &ClientMessage::SessionRequest {
+            v: 1,
+            request_id: "pending".into(),
+            device_id: "device-sim-02".into(),
+            scopes: vec![Scope::SyntheticRelay],
+        },
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        recv(&mut y).await.unwrap(),
+        ServerMessage::SessionPending { .. }
+    ));
+    assert!(matches!(
+        recv(&mut b).await.unwrap(),
+        ServerMessage::SessionRequested { .. }
+    ));
+    policy["grants"] = serde_json::json!([]);
+    h.write_policy(&policy).unwrap();
+    h.send_hup();
+    h.wait_log_count("config_reloaded", 3).await.unwrap();
+    assert_eq!(recv_error(&mut y).await.unwrap(), ErrorCode::Forbidden);
+    assert!(matches!(
+        recv(&mut b).await.unwrap(),
+        ServerMessage::SessionExpired { .. }
+    ));
+}
+
 async fn recv_binary(ws: &mut support::Ws) -> Vec<u8> {
     loop {
         let message = timeout(Duration::from_secs(2), ws.next())
@@ -88,6 +235,7 @@ async fn status_request_approval_and_bound_media_relay() {
         .await
         .unwrap();
 
+    assert_busy(&harness).await;
     let mut client_media = harness
         .connect(
             &format!("/v1/media?session={session_id}"),
@@ -233,6 +381,7 @@ async fn denial_reaches_only_the_requesting_client_and_frees_pending_state() {
         } => authorization_id,
         other => panic!("unexpected pending: {other:?}"),
     };
+    assert_busy(&harness).await;
     assert!(matches!(
         recv(&mut device).await.unwrap(),
         ServerMessage::SessionRequested { .. }

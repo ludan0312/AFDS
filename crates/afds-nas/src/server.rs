@@ -293,10 +293,10 @@ impl Runtime {
                 if principal.role != Role::Client {
                     return Err(ErrorCode::Forbidden);
                 }
-                let mut ids: Vec<_> = self
-                    .security()
-                    .policy
+                let policy = self.security().policy.clone();
+                let mut ids: Vec<_> = policy
                     .device_ids()
+                    .filter(|device| policy.permits(&principal.id, device))
                     .map(str::to_owned)
                     .collect();
                 ids.sort();
@@ -327,7 +327,7 @@ impl Runtime {
                     return Err(ErrorCode::Forbidden);
                 }
                 let policy = self.security().policy.clone();
-                if policy.identity_role(&device_id) != Some(&Role::Device) {
+                if !policy.permits(&principal.id, &device_id) {
                     return Err(ErrorCode::UnknownDevice);
                 }
                 let capabilities = state.devices.get(&device_id).cloned().unwrap_or_default();
@@ -337,6 +337,13 @@ impl Runtime {
                         .all(|scope| capabilities.contains(&scope.capability()));
                 if !state.peers.contains_key(&device_id) || !scopes_supported {
                     return Err(ErrorCode::DeviceUnavailable);
+                }
+                // The agent has one shared slot. Reserve it under the same
+                // mutex that inserts the pending request and promotes it.
+                if state.pending.values().any(|p| p.device_id == device_id)
+                    || state.sessions.values().any(|s| s.device_id == device_id)
+                {
+                    return Err(ErrorCode::DeviceBusy);
                 }
                 if state.pending.len() >= MAX_PENDING {
                     return Err(ErrorCode::TooManyPending);
@@ -706,14 +713,29 @@ impl Runtime {
             .pending
             .iter()
             .filter(|(_, pending)| {
-                stale.contains(&pending.client_id) || stale.contains(&pending.device_id)
+                stale.contains(&pending.client_id)
+                    || stale.contains(&pending.device_id)
+                    || !security
+                        .policy
+                        .permits(&pending.client_id, &pending.device_id)
             })
             .map(|(id, _)| id.clone())
             .collect();
         for id in pending_ids {
-            if let Some(pending) = state.pending.remove(&id)
-                && !stale.contains(&pending.client_id)
-            {
+            if let Some(pending) = state.pending.remove(&id) {
+                if !stale.contains(&pending.device_id) {
+                    state.notify(
+                        &pending.device_id,
+                        ServerMessage::SessionExpired {
+                            v: PROTOCOL_VERSION,
+                            request_id: pending.request_id.clone(),
+                            authorization_id: pending.authorization_id.clone(),
+                        },
+                    );
+                }
+                if stale.contains(&pending.client_id) {
+                    continue;
+                }
                 state.notify(
                     &pending.client_id,
                     ServerMessage::Error {
@@ -734,7 +756,11 @@ impl Runtime {
                     .into_iter()
                     .flatten()
                     .any(|media| !security.policy.allows_pin(&media.principal, &media.leaf));
-                revoked_control || revoked_media
+                revoked_control
+                    || revoked_media
+                    || !security
+                        .policy
+                        .permits(&session.client_id, &session.device_id)
             })
             .map(|(id, _)| id.clone())
             .collect();
@@ -842,12 +868,29 @@ async fn handle_control(
     }
     let (mut sink, mut incoming) = ws.split();
     let mut initialized = false;
+    // A reboot can lose the TCP FIN. Probe idle devices independently of
+    // duplicate logins, which must never be able to evict a healthy peer.
+    let mut last_rx = Instant::now();
+    let mut probe = time::interval(Duration::from_secs(15));
+    probe.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {
             biased;
             _ = security_rx.changed() => {
                 let security = security_rx.borrow_and_update().clone();
                 if !security.policy.allows_pin(&principal, &leaf) {
+                    break;
+                }
+            }
+            _ = probe.tick(), if principal.role == Role::Device => {
+                let idle = last_rx.elapsed();
+                if idle >= Duration::from_secs(45) {
+                    break;
+                }
+                if idle >= Duration::from_secs(15)
+                    && !matches!(time::timeout(SEND_TIMEOUT, sink.send(Message::Ping(
+                        b"afds-probe".to_vec().into()
+                    ))).await, Ok(Ok(()))) {
                     break;
                 }
             }
@@ -860,6 +903,7 @@ async fn handle_control(
             incoming_message = incoming.next() => {
                 let Some(incoming_message) = incoming_message else { break; };
                 let Ok(message) = incoming_message else { break; };
+                last_rx = Instant::now();
                 match message {
                     Message::Text(text) => {
                         let parsed = ClientMessage::from_json(text.as_str());
@@ -1183,11 +1227,28 @@ async fn shutdown_signal() {
     }
 }
 
+fn managed_security(base: &Arc<Security>, path: Option<&Path>) -> Arc<Security> {
+    let Some(path) = path else {
+        return base.clone();
+    };
+    // Missing, conflicting or corrupt ledger revokes managed access only.
+    match crate::registry::Registry::load(path).and_then(|r| base.policy.with_registry(&r)) {
+        Ok(policy) => Arc::new(Security {
+            tls: base.tls.clone(),
+            policy: Arc::new(policy),
+        }),
+        Err(_) => base.clone(),
+    }
+}
+
 pub async fn run(config_path: PathBuf, runtime_dir: PathBuf) -> Results<()> {
     let loaded = Config::load(&config_path)?;
     let original_listen = loaded.listen;
     let original_log_dir = loaded.raw.log_directory.clone();
-    let security = Arc::new(Security::load(&loaded.raw)?);
+    let mut base = Arc::new(Security::load(&loaded.raw)?);
+    let registry = std::env::var_os("AFDS_REGISTRY").map(PathBuf::from);
+    let security = managed_security(&base, registry.as_deref());
+    let mut refresh = time::interval(Duration::from_secs(1));
     let logger = Arc::new(Logger::open(&loaded.raw.log_directory)?);
     let runtime = Runtime::new(logger.clone(), security.clone());
     let _ = logger.record(Event::ServiceStarted);
@@ -1233,8 +1294,13 @@ pub async fn run(config_path: PathBuf, runtime_dir: PathBuf) -> Results<()> {
             }
             changed = reload_rx.recv() => {
                 if let Some(security) = changed {
-                    runtime.apply_security(security);
+                    base = security;
+                    runtime.apply_security(managed_security(&base, registry.as_deref()));
                 }
+            }
+            _ = refresh.tick(), if registry.is_some() => {
+                let next = managed_security(&base, registry.as_deref());
+                if runtime.security().policy != next.policy { runtime.apply_security(next); }
             }
             _ = tick.tick() => runtime.expire(Instant::now()),
             _ = &mut shutdown => break,

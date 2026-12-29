@@ -1,5 +1,9 @@
 # 依赖登记
 
+## 1.1.3-dev 登记服务
+
+本次复用锁文件中已有的 rcgen 0.14.12、x509-parser 0.18.1、time 0.3.55、sha2、hex、base64、rustls 和系统随机源。rcgen 用于设备密钥/CSR 和独立容器签发，启用其 x509-parser 特性验证申请签名。签发前重建 leaf 参数并用 rustls 的客户端验证器验证链。x509-parser 检查中间证书 CA、路径长度与有效期。没有新增 Cargo 包版本。AI 首次申请使用本机 OpenSSL CLI，后续使用 Python 标准库，不打包 OpenSSL 命令行程序。
+
 ## P1-E2b 新增（已真机自验）
 
 `afds-agent` 的 Android `network` 特性新增直接依赖 `base64 0.23.1`（已在 P1-D 锁定图中的现有版本，用于经批准会话的 PNG 分块；只在 `network` 选项启用，不进入 musl 本地模拟/默认 host 构建），其余沿用已登记 crate；`Cargo.lock` 最终 SHA-256 `e36ad3a97fdf9b081a59332920abc74c566d17cb325e89e8135f82dab95a337b`。`cargo-audit 0.23.0` 重新扫描仍为 1689 条公告/120 个依赖、退出 0。Python SDK 源码版本升为 `0.2.0-dev`，仍只用标准库（新增只使用 `base64` 标准库）；无新增 pip/npm 包。E2b NAS 镜像已部署到 Unraid，versionCode 8 模块已安装并真机自验；许可证归集/签名仍归 P1-G。

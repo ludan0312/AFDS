@@ -1,9 +1,5 @@
 #![forbid(unsafe_code)]
-//! P1-D versioned control contract.
-//!
-//! Only the synthetic relay scope is executable in P1-D. Real capture and UI
-//! actions are intentionally absent until their own implementation and
-//! acceptance gates.
+//! Versioned AFDS control contract for synthetic and real scopes.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -77,6 +73,7 @@ pub enum ErrorCode {
     InvalidRequest,
     UnknownDevice,
     DeviceUnavailable,
+    DeviceBusy,
     UnknownAuthorization,
     UnknownSession,
     Expired,

@@ -365,6 +365,7 @@ class NasClient:
         certfile: str | os.PathLike[str],
         keyfile: str | os.PathLike[str],
         server_hostname: str | None = None,
+        expected_identity: str | None = None,
         timeout: float = 5.0,
     ):
         self.host = host
@@ -372,6 +373,7 @@ class NasClient:
         self.cafile = os.fspath(cafile)
         self.certfile = os.fspath(certfile)
         self.keyfile = os.fspath(keyfile)
+        self.expected_identity = expected_identity
         self.server_hostname = server_hostname
         self.timeout = float(timeout)
         self._ws: TLSWebSocket | None = None
@@ -446,6 +448,8 @@ class NasClient:
             identity = message.get("identity")
             if not isinstance(identity, str) or not identity:
                 raise ProtocolError("invalid identity in welcome")
+            if self.expected_identity is not None and identity != self.expected_identity:
+                raise ProtocolError("unexpected client identity")
         except Exception:
             ws.close()
             raise
@@ -692,6 +696,14 @@ class NasClient:
         )
         if message.get("type") == "error":
             raise ServerError(str(message.get("code", "invalid_response")))
+
+    def session_stop_reason(self, session: Session) -> str | None:
+        """Flush preceding events through a status round trip, preserving unrelated events."""
+        self.device_status()
+        for event in self._events:
+            if event.get("type") == "session.stopped" and event.get("session_id") == session.session_id:
+                return str(event.get("reason"))
+        return None
 
     def next_event(self, timeout: float | None = None) -> dict[str, Any]:
         """Return the next unsolicited or not-yet-consumed control event."""

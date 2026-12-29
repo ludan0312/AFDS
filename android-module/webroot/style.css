@@ -28,3 +28,5 @@ button:disabled{opacity:.55}
 #pad footer{position:absolute;bottom:4%;left:5%;width:90%;font-size:.92rem}
 #pad footer button{margin-top:1rem}
 body:has(#pad:not([hidden])){overflow:hidden}
+
+#pair-result{overflow-wrap:anywhere}#pair-bundle{width:100%;box-sizing:border-box}

@@ -111,7 +111,7 @@ def make(args: argparse.Namespace) -> int:
     for name in ("LICENSE", "README.md", "SECURITY.md", "THIRD_PARTY_NOTICES.md", "CHANGELOG.md"):
         p = ROOT / name
         if p.exists(): shutil.copyfile(p, release / "payload" / name)
-    for name in ("docs/mcp.md", "docs/phone-network.md", "docs/protocol-v1.md", "docs/development.md", "docs/acceptance/P1-F.md", "docs/acceptance/P1-G.md", "docs/images/overview.svg"):
+    for name in ("docs/enrollment.md", "docs/acceptance/P0-1C.md", "docs/mcp.md", "docs/phone-network.md", "docs/protocol-v1.md", "docs/development.md", "docs/acceptance/P1-F.md", "docs/acceptance/P1-G.md", "docs/images/overview.svg"):
         p = ROOT / name
         if p.exists():
             (release / "payload" / name).parent.mkdir(parents=True, exist_ok=True); shutil.copyfile(p, release / "payload" / name)

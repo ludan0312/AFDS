@@ -28,7 +28,7 @@ JSON 对象必须包含整数 `v`（必须为 1）、字符串 `type` 和该类�
 
 `error.request_id` 仅在能安全归属到客户端请求时出现。`error.code` 取值：
 
-`unsupported_version`、`already_initialized`、`not_initialized`、`forbidden`、`invalid_request`、`unknown_device`、`device_unavailable`、`unknown_authorization`、`unknown_session`、`expired`、`identity_already_connected`、`connection_limit`、`too_many_pending`、`overflow`、`internal`。
+`unsupported_version`、`already_initialized`、`not_initialized`、`forbidden`、`invalid_request`、`unknown_device`、`device_unavailable`、`device_busy`、`unknown_authorization`、`unknown_session`、`expired`、`identity_already_connected`、`connection_limit`、`too_many_pending`、`overflow`、`internal`。
 
 版本/顺序/形状错误以及 `already_initialized` 会关闭连接；角色不对、未知设备、某 ID 已消费等业务错误通常返回通用 `error` 并保留连接。错误不回显输入正文、路径、证书、令牌或内部细节。
 
@@ -67,7 +67,7 @@ JSON 对象必须包含整数 `v`（必须为 1）、字符串 `type` 和该类�
 
 1. device 以被允许的证书建 `/v1/control`，发 `hello`，收到 `welcome`（role=device），再发 `device.ready`。client 同理。
 2. client 发 `device.status` 可看到策略内 device ID。`online` 表示控制连接存在；合成能力只有 `device.ready` 后才出现。不存在的 ID 不披露策略细节。
-3. client 发 `session.request`。NAS 要求目标为策略中的 device、在线且已声明 `synthetic.relay`；否则 `unknown_device`/`device_unavailable`。成功时 client 收 `session.pending`，被请求 device 收 `session.requested`，键为服务端 `authorization_id`。
+3. client 发 `session.request`。同一设备所有 scope 共用一个待决或活动槽位。NAS 在同一把锁内检查并预留，冲突返回带原 request_id 的 `device_busy`，不排队、不抢占，也不披露持有者。NAS 要求目标为策略中的 device、在线且已声明 `synthetic.relay`；否则 `unknown_device`/`device_unavailable`。成功时 client 收 `session.pending`，被请求 device 收 `session.requested`，键为服务端 `authorization_id`。
 4. 只有被请求 device 可对 `authorization_id` 发 `session.decide`。`approve` 使双方收到同一个 `session.approved`；`deny` 使 client 收 `session.denied`；授权 ID 立即消费，重复决定得到 `unknown_authorization`。待批准不会因连接继续在线而延长。
 5. 双方可分别打开一个 `/v1/media?session=<session_id>`。媒体处理要求 mTLS 身份就是该会话的 client/device 且角色匹配，同一侧第二条媒体连接被拒绝关闭。只有一方已经接入时到达的二进制帧被丢弃，不跨连接排队；两端都接入后按原二进制字节转发，限制 256 KiB/消息，不写磁盘。
 6. client/device 任一方从控制连接发 `session.stop`。双方收 `session.stopped`（`stop_requested`），媒体通道关闭并从会话表移除。旧 `session_id` 不能再接入媒体；它没有可刷新或重连的令牌。

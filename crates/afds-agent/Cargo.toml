@@ -10,6 +10,7 @@ default = []
 # Android production builds enable the outbound-only NAS link. Host P1-A/B/C
 # simulation builds stay dependency-free unless this feature is requested.
 network = [
+    "dep:rcgen", "dep:sha2", "dep:hex",
     "dep:afds-protocol",
     "dep:base64",
     "dep:futures-util",
@@ -22,6 +23,9 @@ network = [
 ]
 
 [dependencies]
+rcgen = { version = "0.14.12", optional = true }
+sha2 = { version = "0.11.3", optional = true }
+hex = { version = "0.4.3", optional = true }
 afds-protocol = { path = "../afds-protocol", optional = true }
 base64 = { version = "0.23.1", optional = true }
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"], optional = true }

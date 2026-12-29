@@ -7,7 +7,8 @@
   "server_ca": "server-ca.pem",
   "client_certificate": "device-chain.pem",
   "client_private_key": "device-key.pem",
-  "auto_connect": false,
+  "ipv4_only": false,
+  "auto_connect": true,
   "auto_approve_synthetic": true,
   "auto_approve_real": true,
   "heartbeat_interval_ms": 15000,
@@ -17,9 +18,9 @@
     "allow_text_input": true
   },
   "reconnect": {
-    "enabled": false,
+    "enabled": true,
     "initial_delay_ms": 1000,
     "max_delay_ms": 30000,
-    "max_attempts": 0
+    "max_attempts": 8
   }
 }

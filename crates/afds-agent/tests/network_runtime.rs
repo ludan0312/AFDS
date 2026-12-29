@@ -591,6 +591,59 @@ async fn expect_approved_scopes(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn boot_waits_for_previous_device_connection_without_takeover() -> Res<()> {
+    let mut env = TestEnv::start().await?;
+    let mut old = connect_as(&env, &env.pki.device_primary, "/v1/control").await?;
+    send(&mut old, &ClientMessage::Hello { v: 1 }).await?;
+    assert!(matches!(
+        recv_required(&mut old, 3000).await?,
+        ServerMessage::Welcome { .. }
+    ));
+    env.start_phone(true)?;
+    wait_status(
+        &env.root,
+        |v| v.starts_with("net-reconnecting:") && v.ends_with(":identity_busy"),
+        4,
+    )
+    .await?;
+    old.close(None).await.map_err(string)?;
+    wait_status(&env.root, |v| v == "net-online", 6).await?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn boot_recovers_from_silent_device_without_client_request() -> Res<()> {
+    let mut env = TestEnv::start().await?;
+    let mut silent = connect_as(&env, &env.pki.device_primary, "/v1/control").await?;
+    send(&mut silent, &ClientMessage::Hello { v: 1 }).await?;
+    assert!(matches!(
+        recv_required(&mut silent, 3000).await?,
+        ServerMessage::Welcome { .. }
+    ));
+    // Keep TCP open but never read or respond to the server's probes.
+    env.start_phone(true)?;
+    wait_status(&env.root, |v| v.ends_with(":identity_busy"), 4).await?;
+    sleep(Duration::from_secs(44)).await;
+    wait_status(&env.root, |v| v == "net-online", 22).await?;
+    drop(silent);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wrong_server_name_is_terminal_even_with_backup() -> Res<()> {
+    let mut env = TestEnv::start().await?;
+    let path = env.prepare_network_dir(true)?.join("config.json");
+    let mut cfg: serde_json::Value =
+        serde_json::from_slice(&fs::read(&path).map_err(string)?).map_err(string)?;
+    cfg["server_name"] = "wrong.invalid".into();
+    cfg["lan_endpoint"] = serde_json::json!({"host":"127.0.0.1","port":free_port()?});
+    fs::write(path, serde_json::to_vec(&cfg).map_err(string)?).map_err(string)?;
+    env.phone = Some(PhoneAgent::start(&env.root, false)?);
+    wait_status(&env.root, |value| value == "net-error:hostname", 5).await?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn tls_policy_rejections_are_measured_on_the_live_test_server() -> Res<()> {
     let env = TestEnv::start().await?;
     // No client certificate: the TLS/mTLS or WebSocket upgrade must fail.
@@ -666,7 +719,7 @@ async fn real_network_loop_owner_flows_and_heartbeat_expiry() -> Res<()> {
     wait_status(&root, |value| value == "net-online", 3).await?;
 
     // While a request is pending, a second request must be denied by the
-    // device without replacing the first owner prompt.
+    // NAS without replacing the first owner prompt.
     let auth_first = request_session(&mut client, "first").await?;
     wait_status(
         &root,
@@ -674,8 +727,10 @@ async fn real_network_loop_owner_flows_and_heartbeat_expiry() -> Res<()> {
         4,
     )
     .await?;
-    let auth_second = request_session(&mut client, "second").await?;
-    expect_denied(&mut client, &auth_second).await?;
+    assert_eq!(
+        request_session(&mut client, "second").await.unwrap_err(),
+        "session request error DeviceBusy"
+    );
     if let Some(other) = recv(&mut client, 300).await? {
         return Err(format!("second request got a duplicate message: {other:?}"));
     }
@@ -751,8 +806,11 @@ async fn real_network_loop_owner_flows_and_heartbeat_expiry() -> Res<()> {
     if let Some(Ok(Message::Binary(_))) = closed {
         return Err("media delivered data after owner stop".into());
     }
-    wait_status(&root, |value| value == "net-online", 3).await?;
-
+    wait_status(&root, |value| value == "net-stopped", 3).await?;
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(cli(&root, "net-status")?, "net-stopped");
+    assert_eq!(cli(&root, "net-start")?, "accepted");
+    wait_status(&root, |value| value == "net-online", 5).await?;
     // Agent-side heartbeat enforcement: kill only the WebUI heartbeats, not
     // the agent or control connection. The outbound link must drop itself.
     env.phone.as_mut().unwrap().stop_heartbeat();
@@ -828,12 +886,19 @@ async fn real_pending_expiry_clears_and_late_allow_is_refused() -> Res<()> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn auto_mode_connects_at_boot_auto_approves_and_stops_only_on_halt() -> Res<()> {
+async fn auto_mode_uses_backup_for_control_and_media_and_respects_stop() -> Res<()> {
     let mut env = TestEnv::start().await?;
     // auto_connect=true: no WebUI heartbeat, no net-start, no net-allow calls.
-    env.start_phone(true)?;
+    let path = env.prepare_network_dir(true)?.join("config.json");
+    let mut cfg: serde_json::Value =
+        serde_json::from_slice(&fs::read(&path).map_err(string)?).map_err(string)?;
+    cfg["port"] = free_port()?.into();
+    cfg["ipv4_only"] = true.into();
+    cfg["lan_endpoint"] = serde_json::json!({"host":"127.0.0.1","port":env.network_port});
+    fs::write(path, serde_json::to_vec(&cfg).map_err(string)?).map_err(string)?;
     let root = env.root.clone();
-    wait_status(&root, |value| value == "net-online", 6).await?;
+    env.phone = Some(PhoneAgent::start(&root, false)?);
+    wait_status(&root, |value| value == "net-online:lan", 6).await?;
     let mut client = client_login(&env).await?;
     wait_device_online(&mut client).await?;
 
@@ -864,8 +929,7 @@ async fn auto_mode_connects_at_boot_auto_approves_and_stops_only_on_halt() -> Re
     if reply != Message::Binary(payload.into()) {
         return Err("auto-mode echo was not byte-identical".into());
     }
-    // Manual "stop this session" still closes it; the standing auto link
-    // remains online for the next allowed synthetic request.
+    // Manual stop requires explicit restart.
     assert_eq!(cli(&root, "net-stop-session")?, "accepted");
     match recv_required(&mut client, 3000).await? {
         ServerMessage::SessionStopped {
@@ -875,7 +939,11 @@ async fn auto_mode_connects_at_boot_auto_approves_and_stops_only_on_halt() -> Re
         } if session_id == session.session_id => {}
         other => return Err(format!("expected manual stop, got {other:?}")),
     }
-    wait_status(&root, |value| value == "net-online", 3).await?;
+    wait_status(&root, |value| value == "net-stopped", 3).await?;
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(cli(&root, "net-status")?, "net-stopped");
+    assert_eq!(cli(&root, "net-start")?, "accepted");
+    wait_status(&root, |value| value == "net-online:lan", 5).await?;
     let auth2 = request_session(&mut client, "auto-allow-second").await?;
     let session2 = expect_approved(&mut client, &auth2).await?;
     wait_status(
@@ -894,10 +962,15 @@ async fn auto_mode_connects_at_boot_auto_approves_and_stops_only_on_halt() -> Re
         other => return Err(format!("expected second manual stop, got {other:?}")),
     }
 
+    wait_status(&root, |value| value == "net-stopped", 3).await?;
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(cli(&root, "net-status")?, "net-stopped");
+    assert_eq!(cli(&root, "net-start")?, "accepted");
+    wait_status(&root, |value| value == "net-online:lan", 5).await?;
     // `stop` is the WebUI-visibility command; with an idle auto link it must
     // not tear down the persistent worker (no heartbeat exists in this test).
     assert_eq!(cli(&root, "stop")?, "idle");
-    assert_eq!(cli(&root, "net-status")?, "net-online");
+    assert_eq!(cli(&root, "net-status")?, "net-online:lan");
     // Explicit manual close (`halt`, used by the red button and action.sh)
     // exits the agent and closes the auto link without another request.
     assert_eq!(cli(&root, "halt")?, "stopped");
@@ -1151,7 +1224,7 @@ async fn real_scopes_require_owner_and_real_media_commands_are_scope_checked() -
         } if session_id == session.session_id => {}
         other => return Err(format!("expected real session stop, got {other:?}")),
     }
-    wait_status(&root, |value| value == "net-online", 3).await?;
+    wait_status(&root, |value| value == "net-stopped", 3).await?;
     Ok(())
 }
 

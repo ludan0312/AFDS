@@ -7,12 +7,12 @@ FROM rust:1.97.1-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019b
 WORKDIR /src
 ENV CARGO_TERM_COLOR=never
 COPY . .
-RUN cargo build --release --locked -p afds-nas --bin afds-nas
+RUN cargo build --release --locked -p afds-nas --bins
 
 FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS runtime
 LABEL org.opencontainers.image.title="AFDS NAS local foundation" \
-      org.opencontainers.image.description="P1-D non-root WSS/mTLS foundation; synthetic relay only" \
-      org.opencontainers.image.version="1.1.2" \
+      org.opencontainers.image.description="AFDS mTLS relay and separate enrollment entrypoint" \
+      org.opencontainers.image.version="1.1.3-dev" \
       org.opencontainers.image.licenses="LicenseRef-MITNC-1.0"
 RUN groupadd --system --gid 65532 afds \
     && useradd --system --uid 65532 --gid 65532 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin afds \
@@ -20,8 +20,9 @@ RUN groupadd --system --gid 65532 afds \
     && chown 65532:65532 /var/log/afds \
     && chmod 0700 /var/log/afds
 COPY --from=builder /src/target/release/afds-nas /usr/local/bin/afds-nas
+COPY --from=builder /src/target/release/afds-enroll /usr/local/bin/afds-enroll
 COPY --from=builder /src/LICENSE /usr/share/doc/afds/LICENSE
-RUN chmod 0555 /usr/local/bin/afds-nas
+RUN chmod 0555 /usr/local/bin/afds-nas /usr/local/bin/afds-enroll
 STOPSIGNAL SIGTERM
 USER 65532:65532
 VOLUME ["/var/log/afds"]

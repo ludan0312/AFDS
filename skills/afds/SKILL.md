@@ -1,54 +1,52 @@
 ---
 name: afds-phone-control
-description: 通过 AFDS MCP 工具，在手机主人逐次批准的真实会话中查看 Android 屏幕、取有界 PNG 帧流，并执行点击、滑动、按键、文本输入或打开应用。用于需要操作已安装 AFDS 的本人手机的任务。
+description: 通过 AFDS MCP 在所有者已授权的 Android 手机上查看屏幕、取有界 PNG 帧流并执行受限 UI 操作；仅在用户明确要求查看或操作其本人 AFDS 手机的任务中使用。
 ---
 
 # AFDS 手机远程助手技能
 
 ## 何时使用
 
-用户明确要求你查看或操作他本人的手机（打开应用、按界面步骤执行、读当前屏幕信息）时使用。若当前会话没有暴露 `afds_*` MCP 工具，只说明 AFDS MCP 尚未连接及如何配置；不要尝试用 `adb`、`scrcpy`、本地 shell、猜测 URL 或 Docker 命令绕过。
+用户明确要求查看或操作其本人已授权、已安装 AFDS 的 Android 手机时使用（例如看屏幕、打开应用、按界面步骤执行）。不要在其他任务中使用 AFDS。
 
-## 必须先遵守
+若当前会话没有暴露 AFDS 工具（名称可能是 `afds_*` 或 `mcp__afds__afds_*`），只说明 AFDS MCP 尚未连接并告知用户；不要尝试 `adb`、`scrcpy`、本地 shell、猜测 URL 或 Docker 绕过。
 
-1. **先看后动。** 每次做会改变界面的动作前，先 `afds_snapshot` 看当前画面。不要根据旧截图、记忆或猜测点击。
-2. **真实会话默认自动批准，只保留主人手动停止权。** 1.1.0 起 `afds_real_session_start` 会直接自动获批进入会话，无需在手机逐次点击；如果配置显式关闭自动批准导致调用在等待，则告诉用户在手机页面确认；不要声称已批准，除非工具真的返回了 session。超时、拒绝、过期时向用户报告，不要自动重试或改走其他控制方式。
-3. **一次只做一个动作。** `afds_act` 后重新 `afds_snapshot` 确认结果，再决定下一步。不要自动重试点击、打开或提交类动作，避免重复。
-4. **保护隐私。** 屏幕图像可能含个人信息。只向用户报告完成任务所需的内容；不要复述消息列表、银行/支付/密码/验证码/密码框或无关私密信息。不要将截图/帧写入文件、提交到 git 或发到第三方。需要敏感输入时请用户本人在手机上完成，不要索要密码或验证码。
-5. **遵守拒绝。** `forbidden`、`privacy_blocked`、`privacy_unavailable`、`launch` 失败、页面有隐私名单等就是边界；向用户说明，不修改手机配置/证书/黑名单以绕过。
-6. 结束后调用 `afds_real_session_end`。若用户要求立即停止，告知其可按手机页面“立即停止”；你不再发送输入动作。
+## 认证后全自动执行
 
-## 标准工作流
+首次登记由管理员核验一次。用户提出明确的手机任务后，在已授权的范围内持续执行到完成并验证结果。不要逐步询问是否继续，不要求用户点击 AFDS 批准、手工接续会话或回复重试。MCP 负责暂时离线退避、会话恢复和托管证书续期。收到 reassess 时读取随附图片，结合目标自动规划下一步。遇到明确停止、撤销或权限拒绝，立即遵从。
 
-1. `afds_device_status` 确认手机在线且具备所需能力（snapshot/stream/action）。
-2. 向用户简述要做什么以及会在手机上请求批准；调用 `afds_real_session_start`，参数 `device_id`（通常 `"phone-main"`）。默认请求全部 scope；若只需读屏，可只传 `["capture.snapshot"]` 等最小 scope。
-   - 工具调用可能阻塞到主人批准；等待期间不要重复发送请求。
-   - 如果返回错误（拒绝/过期/不可用），告诉用户并停止。
-3. `afds_snapshot` 获取当前屏幕 PNG。按图片**实际像素尺寸**换算坐标；只使用图片内容判断 UI，不要把预览图和原图的尺寸混淆。
-4. 决定一个最小动作；用 `afds_act`：
+## 会话规则
+
+1. 先用 `afds_device_status` 查看手机及能力。MCP 自动退避等待暂时离线。仍不可用时报告状态，不要求用户回复重试。
+2. 调用 `afds_real_session_start`，`device_id` 通常为 `"phone-main"`。默认请求全部 scope；只读任务可只请求最小 scope（如 `["capture.snapshot"]`）。
+   - AFDS 默认 `auto_approve_real=true`，按已登记的身份自动建会话。只有返回 session 才算成功。尊重用户明确关闭的自动选项。
+   - 成功后不要再调用 `afds_real_session_start` 重试或换 scope；一次会话内继续使用同一个 session，最后只调用一次 `afds_real_session_end`。
+   - 由 MCP 处理暂时不可用和到期。遇到 reassess，先查看返回的新截图，基于新状态重新判断。禁止重放结果不明的写动作。
+3. 结束一律调用 `afds_real_session_end`。不要自己关闭媒体连接，不要手写 TCP 或媒体操作。
+4. DSH、Codex 和本地脚本必须使用各自独立的证书与配置，可同时在线。device_busy 表示设备占用，identity_already_connected 表示该身份已连接。不要抢占、替换证书或无限重试。
+5. AFDS 默认全部真实功能自动批准，只保留用户的手动停止权。用户没有明确要求时，不要调用 `halt`、`net-stop`，也不要停止手机服务。用户要求立即停止时，立即停止发送动作，告知其可在手机页面“立即停止”，并调用 `afds_real_session_end` 结束会话。
+
+## 看屏与操作
+
+1. 先 `afds_snapshot` 看当前画面；按图片实际像素尺寸换算坐标，不根据旧截图、记忆或猜测点击。
+2. 每次只做一个 `afds_act` 动作，然后重新 `afds_snapshot` 验证。不要自动重试点击、打开应用、提交或删除等写动作；不确定时先自动重新截图核对。
    - `{"action":"tap","x":600,"y":1300}`
    - `{"action":"swipe","x1":600,"y1":2000,"x2":600,"y2":700,"duration_ms":300}`
    - `{"action":"key","key":"back"}`；可用 `back`、`home`、`enter`
-   - `{"action":"text","text":"hello world"}`（仅 ASCII 最可靠；输入前先确认焦点在目标输入框；不要输入密码/验证码）
+   - `{"action":"text","text":"hello world"}`（仅 ASCII 最可靠；输入前先确认焦点在目标输入框；不要输入密码、验证码或敏感内容）
    - `{"action":"launch","package":"com.tencent.mobileqq"}`（包名必须正确；可能被黑名单拒绝）
-5. 必要时用 `afds_stream`（`frames` 1..30、`interval_ms` 200..5000、总跨度 ≤30s）观察加载/动画；它是受控 PNG 帧流，不是视频/音频。
-6. 循环“截图→一个动作→截图验证”直到完成；最后 `afds_real_session_end`。如果任务只要求只读（例如“告诉我最新动态”），不要点击发送、点赞、评论或修改内容。
+3. 需要观察加载或动画时，用 `afds_stream`（`frames` 1..30、`interval_ms` 200..5000、总跨度 ≤30s）；它是受控 PNG 帧流，不是视频或音频。
+4. 只读任务不要发送、评论、点赞或修改内容。不要读取无关私密消息、密码框、验证码或支付信息。
+5. 不要记录、上传或写入截图或个人数据；只向用户报告完成任务所需的信息。需要敏感输入时请用户本人在手机上完成，不要索要密码或验证码。
 
-## 常见任务示例
+## 拒绝与错误
 
-- **打开某应用**：`launch(package)` → snapshot 确认；若黑名单 forbids，告诉用户需在 WebUI“应用黑名单”修改，不绕过。
-- **搜索而不提交**：tap 搜索框 → snapshot 确认光标 → text 查询词 → snapshot 确认文本；未经用户要求不要按 enter/搜索按钮。
-- **读取最新一条内容**：按用户指定页面导航；snapshot 看首条/时间；只汇报用户问的内容，不朗读无关隐私。
-- **需要用户操作时**：请用户在自己的手机完成解锁、批准、敏感输入或最终确认；不要请求对方的锁屏密码、短信验证码或私钥。
-
-## 停止与错误
-
-- `isError: true` 或文本含 `AFDS tool failed`：简述失败，不要猜着继续点击；读取返回的错误码（`forbidden` 等）。
-- 会话过期/断开：从 `afds_snapshot` 的 `ConnectionClosed`/超时判断；停止并告知用户重新批准，不自动重新请求。
-- 任何不确定的 UI：截新图或问用户；禁止盲点。
+- `forbidden`、`privacy_blocked`、`privacy_unavailable`、`launch` 失败、隐私名单等就是边界：告知用户，不修改手机配置、证书、黑名单或文本输入开关来绕过。
+- 工具自动恢复耗尽、明确拒绝或停止时，报告具体状态，停止发送动作。不得自动重启所有者停止的服务。
+- 任何不确定的 UI：先重新 snapshot，再根据新证据判断。禁止盲点。
 
 ## 边界
 
-- 没有 `capture.stream` H264 视频、音频、剪贴板或任意 shell。
-- 1.1.0 默认 `auto_approve_synthetic=true`、`auto_approve_real=true`，所以真实会话也会自动获批；只有手动停止会终止，显式设 `auto_approve_real=false` 才回到逐次批准。MCP 本身不改变手机端策略。
-- `blocked_packages` 只限 `launch`，不隐藏已在前台的屏幕；`privacy.private_packages` 只限制 snapshot/stream，不阻止点击。不要把它们当作完整沙箱。
+- 不得用任何 shell、ADB 或手写 TCP/媒体操作绕过 MCP；不要展示真实服务器地址、证书、私钥或配置内容。
+- 没有 H264 视频、音频、剪贴板或任意 shell；`capture.stream` 是受控 PNG 帧流。
+- `blocked_packages` 只限制 `launch`，不隐藏已在前台的屏幕；`privacy.private_packages` 只限制 snapshot/stream，不阻止点击；不要把它们当作完整沙箱。

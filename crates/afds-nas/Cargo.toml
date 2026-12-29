@@ -1,5 +1,6 @@
 [package]
 name = "afds-nas"
+default-run = "afds-nas"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -9,7 +10,15 @@ license-file.workspace = true
 name = "afds-nas"
 path = "src/main.rs"
 
+[[bin]]
+name = "afds-enroll"
+path = "src/enroll_main.rs"
+
 [dependencies]
+base64 = "0.23.1"
+rcgen = { version = "0.14.12", features = ["x509-parser"] }
+time = "0.3.55"
+x509-parser = "0.18.1"
 afds-protocol = { path = "../afds-protocol" }
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
 getrandom = "0.3.4"

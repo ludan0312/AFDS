@@ -1,11 +1,7 @@
-//! P1-E2a outbound-only phone link for the local synthetic relay.
-//!
-//! Enabled only in the Android build feature `network`. The owner starts it
-//! explicitly from the module WebUI. It never opens a listening network port,
-//! never captures screen/video and never injects input. The only data it sends
-//! after local approval is an echo of opaque synthetic relay frames received
-//! back from the authorized client on the bound media connection.
+//! Outbound phone connection and authorized media channels.
 
+#[path = "enroll.rs"]
+pub(crate) mod enroll;
 use afds_protocol::{
     Capability, ClientMessage, ErrorCode, MAX_CONTROL_BYTES, MAX_MEDIA_BYTES, PROTOCOL_VERSION,
     Role, Scope, ServerMessage,
@@ -56,8 +52,11 @@ enum LinkState {
     Reconnecting {
         attempt: u32,
         delay_ms: u64,
+        reason: &'static str,
     },
     Online,
+    Backup,
+    Failed(&'static str),
     Pending {
         authorization_id: String,
         decision_sent: bool,
@@ -79,9 +78,15 @@ impl LinkState {
         match self {
             Self::Stopped => "net-stopped".into(),
             Self::Connecting => "net-connecting".into(),
-            Self::Reconnecting { attempt, delay_ms } => {
-                format!("net-reconnecting:{attempt}:{delay_ms}")
+            Self::Reconnecting {
+                attempt,
+                delay_ms,
+                reason,
+            } => {
+                format!("net-reconnecting:{attempt}:{delay_ms}:{reason}")
             }
+            Self::Backup => "net-online:lan".into(),
+            Self::Failed(reason) => format!("net-error:{reason}"),
             Self::Online => "net-online".into(),
             Self::Pending {
                 authorization_id,
@@ -160,8 +165,7 @@ impl Controller {
                     .map_err(|error| -> BoxError { Box::new(error) })
                     .and_then(|runtime| runtime.block_on(worker(network_dir, &worker_state, rx)));
                 if let Err(error) = result {
-                    eprintln!("AFDS network link stopped: {error}");
-                    set_state(&worker_state, LinkState::Error);
+                    set_state(&worker_state, LinkState::Failed(diagnostic(&error)));
                 }
             });
         match spawned {
@@ -217,12 +221,23 @@ impl Drop for Controller {
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+struct Endpoint {
+    host: String,
+    port: u16,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 struct Config {
     schema_version: u16,
     identity: String,
     host: String,
     port: u16,
     server_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lan_endpoint: Option<Endpoint>,
+    #[serde(default)]
+    ipv4_only: bool,
     #[serde(default)]
     auto_connect: bool,
     #[serde(default = "default_auto_approve")]
@@ -347,6 +362,10 @@ fn load_config(network_dir: &Path) -> Result<Config> {
     let config: Config = serde_json::from_slice(&read_file(&path)?)?;
     if config.schema_version != CONFIG_SCHEMA_VERSION
         || config.port == 0
+        || config
+            .lan_endpoint
+            .as_ref()
+            .is_some_and(|e| e.port == 0 || !valid_hostname(&e.host))
         || afds_protocol::validate_identity(&config.identity).is_err()
         || !valid_hostname(&config.host)
         || !valid_server_name(&config.server_name)
@@ -609,29 +628,104 @@ fn websocket_config() -> WebSocketConfig {
         .accept_unmasked_frames(false)
 }
 
-async fn connect_ws(tls: &Arc<ClientConfig>, config: &Config, path: &str) -> Result<Ws> {
-    let tcp = timeout(
-        IO_TIMEOUT,
-        TcpStream::connect((config.host.as_str(), config.port)),
+#[derive(Debug)]
+struct Failure(&'static str);
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+impl Error for Failure {}
+
+fn diagnostic(error: &BoxError) -> &'static str {
+    error.downcast_ref::<Failure>().map_or("link", |e| e.0)
+}
+
+async fn dial(host: &str, port: u16, ipv4_only: bool) -> Result<TcpStream> {
+    let resolved = timeout(
+        Duration::from_secs(4),
+        tokio::net::lookup_host((host, port)),
     )
-    .await??;
-    let server_name = ServerName::try_from(config.server_name.clone())?;
+    .await
+    .map_err(|_| Failure("dns_timeout"))?
+    .map_err(|_| Failure("dns"))?;
+    let (v4, v6): (Vec<_>, Vec<_>) = resolved.partition(|a| a.is_ipv4());
+    let mut reason = "dns_empty";
+    for index in 0..2 {
+        for addr in [v4.get(index), v6.get(index)].into_iter().flatten() {
+            if ipv4_only && addr.is_ipv6() {
+                continue;
+            }
+            reason = match timeout(Duration::from_secs(2), TcpStream::connect(addr)).await {
+                Ok(Ok(tcp)) => return Ok(tcp),
+                Ok(Err(e)) if e.kind() == io::ErrorKind::ConnectionRefused => "tcp_refused",
+                Ok(Err(e)) if e.kind() != io::ErrorKind::TimedOut => "tcp",
+                _ => "tcp_timeout",
+            };
+        }
+    }
+    Err(Failure(reason).into())
+}
+
+async fn connect_ws(
+    tls: &Arc<ClientConfig>,
+    config: &Config,
+    path: &str,
+    backup: bool,
+) -> Result<Ws> {
+    let (host, port) = if backup {
+        let ep = config.lan_endpoint.as_ref().ok_or(Failure("config"))?;
+        (&ep.host, ep.port)
+    } else {
+        (&config.host, config.port)
+    };
+    let tcp = dial(host, port, config.ipv4_only).await?;
+    let server_name =
+        ServerName::try_from(config.server_name.clone()).map_err(|_| Failure("hostname"))?;
     let tls_stream = timeout(
         IO_TIMEOUT,
         TlsConnector::from(tls.clone()).connect(server_name, tcp),
     )
-    .await??;
+    .await
+    .map_err(|_| Failure("tls_timeout"))?
+    .map_err(|e| {
+        use rustls::{CertificateError::*, Error::InvalidCertificate};
+        match e
+            .get_ref()
+            .and_then(|cause| cause.downcast_ref::<rustls::Error>())
+        {
+            Some(InvalidCertificate(NotValidForName | NotValidForNameContext { .. })) => {
+                Failure("hostname")
+            }
+            Some(InvalidCertificate(_)) => Failure("certificate"),
+            _ => Failure("tls"),
+        }
+    })?;
     let request = format!("wss://{}:{}{}", config.host, config.port, path).into_client_request()?;
     let (ws, _) = timeout(
         IO_TIMEOUT,
         tokio_tungstenite::client_async_with_config(request, tls_stream, Some(websocket_config())),
     )
-    .await??;
+    .await
+    .map_err(|_| Failure("ws_timeout"))?
+    .map_err(|_| Failure("ws"))?;
     Ok(ws)
 }
 
-async fn open_control(tls: &Arc<ClientConfig>, config: &Config) -> Result<Ws> {
-    let mut ws = connect_ws(tls, config, "/v1/control").await?;
+async fn open_control(tls: &Arc<ClientConfig>, config: &Config) -> Result<(Ws, bool)> {
+    let (mut ws, backup) = match connect_ws(tls, config, "/v1/control", false).await {
+        Ok(ws) => (ws, false),
+        Err(e)
+            if config.lan_endpoint.is_some()
+                && matches!(
+                    diagnostic(&e),
+                    "dns_timeout" | "dns" | "dns_empty" | "tcp" | "tcp_refused" | "tcp_timeout"
+                ) =>
+        {
+            (connect_ws(tls, config, "/v1/control", true).await?, true)
+        }
+        Err(e) => return Err(e),
+    };
     ws.send(Message::Text(
         ClientMessage::Hello {
             v: PROTOCOL_VERSION,
@@ -662,9 +756,14 @@ async fn open_control(tls: &Arc<ClientConfig>, config: &Config) -> Result<Ws> {
                         && role == Role::Device
                         && &identity == expected_identity =>
                     {
-                        return Ok(ws);
+                        return Ok((ws, backup));
                     }
-                    _ => return Err(io::Error::from(io::ErrorKind::PermissionDenied).into()),
+                    // A previous TCP connection can outlive a reboot. Never evict it.
+                    ServerMessage::Error {
+                        code: ErrorCode::IdentityAlreadyConnected,
+                        ..
+                    } => return Err(Failure("identity_busy").into()),
+                    _ => return Err(Failure("auth").into()),
                 }
             }
             Message::Ping(payload) => {
@@ -687,6 +786,7 @@ async fn echo_media(ws: Ws, mut stop: watch::Receiver<bool>) {
     let (mut sink, mut stream) = ws.split();
     loop {
         tokio::select! {
+            biased;
             _ = stop.changed() => break,
             message = stream.next() => {
                 let Some(Ok(message)) = message else { break; };
@@ -821,6 +921,7 @@ async fn real_media(
     let (mut sink, mut stream) = ws.split();
     loop {
         tokio::select! {
+            biased;
             _ = stop.changed() => break,
             message = stream.next() => {
                 let Some(Ok(Message::Binary(data))) = message else { break; };
@@ -1060,7 +1161,20 @@ async fn run_connection(
     commands: &mut mpsc::UnboundedReceiver<Command>,
     connected: &mut bool,
 ) -> Result<()> {
-    let control = open_control(tls, config).await?;
+    let (control, backup) = tokio::select! {
+        biased;
+        _ = commands.recv() => {
+            // Only stop/shutdown commands are valid while dialing.
+            set_state(state, LinkState::Stopped);
+            return Ok(());
+        }
+        result = open_control(tls, config) => result?,
+    };
+    let online = if backup {
+        LinkState::Backup
+    } else {
+        LinkState::Online
+    };
     let (mut sink, mut stream) = control.split();
     sink.send(Message::Text(
         ClientMessage::DeviceReady {
@@ -1076,7 +1190,7 @@ async fn run_connection(
         .into(),
     ))
     .await?;
-    set_state(state, LinkState::Online);
+    set_state(state, online.clone());
     *connected = true;
 
     let mut pending: Option<(String, bool, SessionKind)> = None;
@@ -1184,6 +1298,7 @@ async fn run_connection(
                                     tls,
                                     config,
                                     &format!("/v1/media?session={session_id}"),
+                                    backup,
                                 )
                                 .await?;
                                 let (stop_tx, stop_rx) = watch::channel(false);
@@ -1227,7 +1342,7 @@ async fn run_connection(
                                     .is_some_and(|(current, _, _)| current == &authorization_id)
                                 {
                                     pending = None;
-                                    set_state(state, LinkState::Online);
+                                    set_state(state, online.clone());
                                 }
                             }
                             ServerMessage::SessionStopped { session_id, .. } => {
@@ -1236,7 +1351,7 @@ async fn run_connection(
                                     && let Some((_, stop_tx, _)) = active.take()
                                 {
                                     let _ = stop_tx.send(true);
-                                    set_state(state, LinkState::Online);
+                                    set_state(state, online.clone());
                                 }
                             }
                             ServerMessage::Error { code, .. } => match code {
@@ -1251,7 +1366,7 @@ async fn run_connection(
                                     // arriving after SessionExpired is idempotent.
                                     pending = None;
                                     if active.is_none() {
-                                        set_state(state, LinkState::Online);
+                                        set_state(state, online.clone());
                                     }
                                 }
                                 ErrorCode::UnknownSession => {
@@ -1259,7 +1374,7 @@ async fn run_connection(
                                         let _ = stop_tx.send(true);
                                     }
                                     pending = None;
-                                    set_state(state, LinkState::Online);
+                                    set_state(state, online.clone());
                                 }
                                 _ => return Err(io::Error::from(io::ErrorKind::PermissionDenied).into()),
                             },
@@ -1317,28 +1432,20 @@ async fn run_connection(
                             )
                             .await?;
                             pending = None;
-                            set_state(state, LinkState::Online);
+                            set_state(state, online.clone());
                         }
                     }
                     Some(Command::StopSession) => {
-                        if let Some((session_id, _, kind)) = active.as_ref() {
-                            let session_id = session_id.clone();
-                            send_client(
-                                &mut sink,
-                                ClientMessage::SessionStop {
-                                    v: PROTOCOL_VERSION,
-                                    session_id: session_id.clone(),
-                                },
-                            )
-                            .await?;
-                            set_state(
-                                state,
-                                LinkState::Stopping {
-                                    session_id,
-                                    sensitive: kind.sensitive(),
-                                },
-                            );
+                        // End the worker even if the peer has already disappeared.
+                        // Otherwise automatic approval could undo the owner's stop.
+                        if let Some((session_id, stop_tx, _)) = active.take() {
+                            let _ = stop_tx.send(true);
+                            let _ = timeout(Duration::from_secs(1), send_client(
+                                &mut sink, ClientMessage::SessionStop { v: PROTOCOL_VERSION, session_id }
+                            )).await;
                         }
+                        set_state(state, LinkState::Stopped);
+                        return Ok(());
                     }
                     Some(Command::Shutdown) | None => {
                         if let Some((_, stop_tx, _)) = active.take() {
@@ -1366,10 +1473,11 @@ async fn worker(
     state: &SharedState,
     mut commands: mpsc::UnboundedReceiver<Command>,
 ) -> Result<()> {
-    let config = load_config(&network_dir)?;
-    let tls = load_tls(&network_dir, &config)?;
+    let config = load_config(&network_dir).map_err(|_| Failure("config"))?;
+    tokio::spawn(enroll::maintain(network_dir.clone()));
     let mut failures = 0u32;
     loop {
+        let tls = load_tls(&network_dir, &config).map_err(|_| Failure("credentials"))?;
         let mut connected = false;
         match run_connection(
             &config,
@@ -1383,7 +1491,9 @@ async fn worker(
         {
             Ok(()) => return Ok(()),
             Err(error) => {
-                if !config.reconnect.enabled {
+                if !config.reconnect.enabled
+                    || matches!(diagnostic(&error), "certificate" | "hostname" | "auth")
+                {
                     return Err(error);
                 }
                 if connected {
@@ -1398,6 +1508,7 @@ async fn worker(
                     state,
                     LinkState::Reconnecting {
                         attempt: failures,
+                        reason: diagnostic(&error),
                         delay_ms,
                     },
                 );
@@ -1407,7 +1518,7 @@ async fn worker(
                     tokio::select! {
                         _ = &mut sleep => break,
                         command = commands.recv() => match command {
-                            Some(Command::Shutdown) | None => {
+                            Some(Command::Shutdown | Command::StopSession) | None => {
                                 set_state(state, LinkState::Stopped);
                                 return Ok(());
                             }
@@ -1452,14 +1563,15 @@ pub fn command(word: &str, controller: &mut Option<Controller>, network_dir: &Pa
             sensitive,
         } = get_state(&current.state)
         {
+            // Publish before enqueue: a fast worker can finish before send returns.
+            set_state(
+                &current.state,
+                LinkState::Stopping {
+                    session_id,
+                    sensitive,
+                },
+            );
             if current.send(Command::StopSession) {
-                set_state(
-                    &current.state,
-                    LinkState::Stopping {
-                        session_id,
-                        sensitive,
-                    },
-                );
                 return "accepted".into();
             }
             set_state(&current.state, LinkState::Error);
@@ -1532,6 +1644,7 @@ mod tests {
             LinkState::Reconnecting {
                 attempt: 10,
                 delay_ms: 30_000,
+                reason: "tcp_timeout",
             },
             LinkState::Online,
             LinkState::Error,

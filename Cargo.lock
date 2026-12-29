@@ -4,37 +4,16 @@ version = 4
 
 [[package]]
 name = "afds-agent"
-version = "1.1.2"
+version = "1.1.3-dev"
 dependencies = [
  "afds-nas",
  "afds-protocol",
  "afds-synthetic-pki",
  "base64",
  "futures-util",
- "libc",
- "rustls",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite",
-]
-
-[[package]]
-name = "afds-core"
-version = "1.1.2"
-
-[[package]]
-name = "afds-nas"
-version = "1.1.2"
-dependencies = [
- "afds-protocol",
- "afds-synthetic-pki",
- "futures-util",
- "getrandom 0.3.4",
  "hex",
  "libc",
+ "rcgen",
  "rustls",
  "serde",
  "serde_json",
@@ -46,15 +25,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "afds-core"
+version = "1.1.3-dev"
+
+[[package]]
+name = "afds-nas"
+version = "1.1.3-dev"
+dependencies = [
+ "afds-protocol",
+ "afds-synthetic-pki",
+ "base64",
+ "futures-util",
+ "getrandom 0.3.4",
+ "hex",
+ "libc",
+ "rcgen",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "time",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "x509-parser",
+]
+
+[[package]]
 name = "afds-probe"
-version = "1.1.2"
+version = "1.1.3-dev"
 dependencies = [
  "afds-core",
 ]
 
 [[package]]
 name = "afds-protocol"
-version = "1.1.2"
+version = "1.1.3-dev"
 dependencies = [
  "serde",
  "serde_json",
@@ -62,7 +69,7 @@ dependencies = [
 
 [[package]]
 name = "afds-synthetic-pki"
-version = "1.1.2"
+version = "1.1.3-dev"
 dependencies = [
  "hex",
  "rcgen",

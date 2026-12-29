@@ -1,8 +1,6 @@
-# AFDS Python SDK（P1-E2b 采集/控制扩展）
+# AFDS Python SDK
 
-版本 `0.2.0-dev`，针对 AFDS NAS v1 协议。保留 `synthetic.relay`（P1-E1）兼容 API；另新增 `request_real_session` / `open_real_media` 用于**本人逐次批准**的真实会话。后续源码默认请求 `capture.snapshot` + `capture.stream` + `ui.action`；已部署的 versionCode 8 只支持 snapshot+action，向其请求 stream 会因设备未声明能力而不可用，可在 `request_real_session(..., scopes=("capture.snapshot","ui.action"))` 明确只请求旧能力。新增 stdio [MCP 适配器](../../docs/mcp.md)（`python -m afds_sdk.mcp`），仍然没有音频、文件上传或公网功能。运行时只用 Python 3.13 标准库（`ssl`、`socket`、`json`、`secrets`、`base64` 等），不依赖第三方 pip 包。
-
-本工位暂不提供发布打包元数据；把 `sdk/python` 加入 `PYTHONPATH`（或 `sys.path`）后导入 `afds_sdk`。发布打包、类型存根和最终许可声明留到后续发布收口。
+开发版 1.1.3-dev。手机认证后默认自动批准会话。需要任务自动续接时使用 [MCP](../../docs/mcp.md)。本机首次 [enroll 登记](../../docs/enrollment.md) 使用 OpenSSL CLI，之后仅需 Python 标准库。下方原始 SDK 接口用于自行管理会话的脚本。
 
 ## 最小用法
 
@@ -22,7 +20,7 @@ try:
         print(device.device_id, device.online, device.capabilities)
 
     pending = client.request_session("device-sim-01")
-    session = pending.wait(timeout=50)     # 等设备本人在本地批准；不自动续权
+    session = pending.wait(timeout=50)     # 等待手机按配置自动决定
 
     # 设备侧也应打开同一 session 的媒体后才会有对端转发。
     # 媒体只在内存中有界转发；队列/对端超时会使会话停止。
@@ -39,7 +37,7 @@ finally:
 
 ## 行为边界
 
-- **不自动重试非幂等操作。** `request_session`、`stop_session` 等失败后不会自动重发；批准 ID/会话 ID 一旦消费或失效，必须由设备/所有者重新授权。`reconnect()` 只丢弃旧连接并重新 TLS/hello，**不会恢复任何旧授权**。
+- **不自动重试非幂等操作。** `request_session`、`stop_session` 等失败后不会自动重发；批准 ID/会话 ID 一旦消费或失效，需发起新会话，由手机按策略自动决定。`reconnect()` 只丢弃旧连接并重新 TLS/hello，**不会恢复任何旧授权**。
 - **协议违规/发送超时后连接不可继续用。** 帧级 `ProtocolError`、帧中途接收超时或发送超时会废弃该连接；调用方须显式关闭/重连，不能把旧连接继续当同步流使用。空闲等待超时不会破坏尚未开始的帧边界，可继续读。
 - `request_session(...).wait()` 只会等待这一个 `authorization_id`：设备拒绝抛 `SessionDenied`，45 秒待批准超时抛 `SessionExpired`，其它服务端拒绝抛 `ServerError`（带分类 `code`）；传输丢失抛 `ConnectionClosed`/`TransportError`。网络超时是 `TimeoutError`。
 - `open_media(session)` 只是另开一条绑定当前 TLS 身份的二进制 WSS。服务端可能先完成 WebSocket 升级、随后关闭无效/过期会话，所以“升级成功”不代表已授权；必须经过有效批准且同会话双方都接入才可能收到数据。不要把它当确认句柄。
@@ -50,11 +48,11 @@ P1-E1 的自动化模拟脚本见 [tests/e1_simulation.py](../../tests/e1_simula
 
 ## 真实采集/受限控制会话（P1-E2b）
 
-`request_session(...)` 仍是 **仅合成** 的兼容 API，会继续拒绝 `ui.action` 等 scope。真实 scope 必须显式用单独方法请求，且不能在现有手机配置中自动批准：
+`request_session(...)` 仍是 **仅合成** 的兼容 API，会继续拒绝 `ui.action` 等 scope。真实 scope 必须显式用单独方法请求，手机按配置自动批准。
 
 ```python
-pending = client.request_real_session("phone-main")  # 默认 capture.snapshot + ui.action
-session = pending.wait(timeout=50)                    # 需所有者在手机 WebUI 二次确认
+pending = client.request_real_session("phone-main")  # 默认 capture.snapshot + capture.stream + ui.action
+session = pending.wait(timeout=50)                    # 等待手机自动批准
 with client.open_real_media(session) as remote:
     png = remote.snapshot(timeout=10)                 # 1..16 MiB PNG，分块重组后才返回
     remote.launch("com.tencent.mobileqq")             # 手机 blocked_packages 黑名单中的包会被拒绝

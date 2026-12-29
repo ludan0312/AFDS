@@ -443,13 +443,23 @@ pub async fn wait_device_ready(client: &mut Ws, device_id: &str) -> TRes<()> {
 }
 
 pub async fn approve_session(device: &mut Ws, client: &mut Ws, request_id: &str) -> TRes<String> {
+    approve_for(device, client, request_id, "device-sim-01", "client-sim-01").await
+}
+
+pub async fn approve_for(
+    device: &mut Ws,
+    client: &mut Ws,
+    request_id: &str,
+    target: &str,
+    actor: &str,
+) -> TRes<String> {
     use afds_protocol::{ClientMessage, Decision, Scope, ServerMessage};
     send(
         client,
         &ClientMessage::SessionRequest {
             v: 1,
             request_id: request_id.to_owned(),
-            device_id: "device-sim-01".into(),
+            device_id: target.into(),
             scopes: vec![Scope::SyntheticRelay],
         },
     )
@@ -467,7 +477,7 @@ pub async fn approve_session(device: &mut Ws, client: &mut Ws, request_id: &str)
             authorization_id,
             client_id,
             ..
-        } if authorization_id == auth && client_id == "client-sim-01" => {}
+        } if authorization_id == auth && client_id == actor => {}
         other => return Err(format!("unexpected requested: {other:?}")),
     }
     send(

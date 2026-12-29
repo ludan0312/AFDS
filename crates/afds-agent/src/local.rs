@@ -62,7 +62,7 @@ fn timeout(stream: &UnixStream) -> io::Result<()> {
 
 // Android's std::fs::File::try_lock is unsupported on this toolchain.
 #[allow(unsafe_code)]
-fn lock_exclusive(file: &fs::File) -> io::Result<()> {
+pub(super) fn lock_exclusive(file: &fs::File) -> io::Result<()> {
     use std::os::fd::AsRawFd;
     unsafe extern "C" {
         fn flock(fd: i32, operation: i32) -> i32;
@@ -307,6 +307,15 @@ pub fn run() -> io::Result<&'static str> {
     let (base, module) = paths()?;
     #[cfg(feature = "network")]
     {
+        if args.len() == 2
+            && matches!(
+                args[1].as_str(),
+                "cert-status" | "cert-request" | "cert-poll" | "cert-renew" | "cert-cancel"
+            )
+        {
+            crate::network::enroll::cli(&base, &args[1])?;
+            return Ok("");
+        }
         let network_dir = base.join("network");
         if args.len() == 2 && args[1] == "blocklist-get" {
             println!("{}", crate::network::blocklist_get_json(&network_dir)?);

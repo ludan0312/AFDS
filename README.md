@@ -1,11 +1,15 @@
 # AFDS · 让你授权的 AI 安全地看屏幕、动手机
 
+多用户、多设备授权策略 v2 已上线，[三套独立身份并发登录通过](docs/acceptance/P0-access-v2.md)。Codex 与 DeepSeek Harness 仍待按 [Skydive 交接文档](docs/handoff-skydive.md) 切换配置。切网提速留待下一版本。
+
+> 手机模块 1.1.3-dev.1，线上 NAS 中继镜像 1.1.3-dev.2。见[重启回归](docs/acceptance/P0-reconnect.md)、[P0 验收](docs/acceptance/P0-1.1.3.md) 和 [P0-1C 验收](docs/acceptance/P0-1C.md)。开发包未签名、未公开发布。
+
 **Autopilot Flight Director System** 是一套“手机远程助手”：
 
 - 手机通过私有 CA/mTLS 主动连接你自己的 NAS，不开放手机监听端口。
-- 经过你本人在手机上逐次批准后，AI 可以截屏、取一段有界帧流、点按、滑动、返回/主页、输入文本、打开指定应用。
+- 首次登记并完成证书认证后，AI 可以截屏、取一段有界帧流、点按、滑动、返回/主页、输入文本、打开指定应用。
 - NAS 只做加密转发，不解码、不记录屏幕内容；AI 通过 Python SDK 或 MCP 使用这些能力。
-- **1.1.0 起默认全部功能自动批准，只保留你的手动停止权。** `auto_approve_synthetic` 与 `auto_approve_real` 缺省均为 `true`：手机在线时，任何持有有效管理员客户端证书的请求都可直接开启真实截图/帧流/输入会话，无需逐次点击批准；点击页面停止按钮、断开或 `halt` 立即终止，且不会自动恢复。如显式把对应字段设为 `false` 可恢复手动批准。
+- **认证后默认全自动，所有者随时可以停止。** `auto_approve_synthetic` 与 `auto_approve_real` 缺省均为 `true`：手机在线时，任何持有有效管理员客户端证书的请求都可直接开启真实截图/帧流/输入会话，无需逐次点击批准；点击页面停止按钮、断开或 `halt` 立即终止，且不会自动恢复。如显式把对应字段设为 `false` 可恢复手动批准。
 
 ![AFDS 工作方式](docs/images/overview.svg)
 
@@ -20,96 +24,41 @@
   - **截图隐私名单**：某应用在前台时拒绝 snapshot / stream
   - **是否允许真实文本输入**
 
-## 你需要准备的
+## 快速开始 · 1.1.3-dev
 
-1. 一台已 Root、支持 KernelSU / 同类模块管理器 WebUI 的 Android 手机
-2. 一台运行 Docker 的 NAS / Linux 主机（示例部署在 Unraid）
-3. 私有 CA、NAS 服务器证书、手机客户端证书和 AI 客户端证书
-4. 一个支持 MCP 的 AI 客户端（或者直接使用 Python SDK）
+| 组件 | 当前实现 | 部署状态 |
+|---|---|---|
+| NAS 中继 | TCP 49157，TLS 1.3 双向认证，叶证书 pin，单设备互斥 | 线上使用静态 v2 策略，按客户端分配设备 |
+| 独立签发服务 | 示例 TCP 49158，配对、审批、签发、领取、续期、吊销 | [本地 Docker 两轮通过](docs/acceptance/P0-1C.md)，未上线 |
+| SukiSU ARM64 | WebUI 注册、本机生成私钥、自动连接和续期、可随时停止 | 旧证书截图和 Home 通过，原连接释放后自动重连通过，新登记和续期待真机验证 |
+| AI 端 | Python SDK、stdio MCP、Skill，独立身份与自动恢复 | 本地模拟通过 |
 
-> 证书、私钥和真实服务器地址是**每套部署私有**的，不在 GitHub 仓库里。仓库里的 `afds.example.com`、`/path/to/...` 都是占位符。
+### 1. 管理员初始化服务
 
-## 快速开始
+准备服务器证书、客户端根 CA 公钥和独立中间签发证书。根私钥只留在离线环境。按[证书管理与 Docker 部署](docs/enrollment.md)启动两个容器，分别为手机、Codex、DSH 和脚本生成独立配对包。不要向 AI 对话粘贴配对包或私钥。
 
-### 1. 启动 NAS
+### 2. 手机和 AI 分别申请一次
 
-从签名发布包中取出 `AFDS-1.1.2-nas-image.tar.gz`，导入后启动（按你的路径替换挂载目录）：
+手机安装本地测试模块后，在 SukiSU → AFDS → 服务器与证书，粘贴设备配对包并申请。旧版已配置手机先看[迁移注意事项](docs/enrollment.md#迁移与回滚)。AI 端示例在仓库根目录运行，首次生成密钥需 OpenSSL CLI。
 
-```bash
-gzip -dc AFDS-1.1.2-nas-image.tar.gz | docker load
-docker run -d --name afds-nas --restart unless-stopped \
-  --user 65532:65532 --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777 \
-  --memory 128m --cpus 0.5 --pids-limit 64 \
-  -v /your/afds/config:/etc/afds:ro \
-  -v /your/afds/logs:/var/log/afds \
-  -p 49157:49157 afds-nas:1.1.2
+```powershell
+$env:PYTHONPATH = (Resolve-Path sdk/python).Path
+$profileDir = Join-Path $env:LOCALAPPDATA 'AFDS/clients/admin-codex'
+python -m afds_sdk enroll --identity admin-codex --profile $profileDir
 ```
 
-`config` 目录需要放 NAS 的服务证书、私钥和身份策略。配置字段与最小示例见 [NAS 文档](docs/nas.md)。
+管理员比对各端 CSR 指纹后各批准一次。手机页面和 AI 命令会轮询并安装证书。日常使用无需再传配对包。
 
-### 2. 安装手机模块
+### 3. 让 AI 自动操作
 
-1. 在模块管理器里安装 `AFDS-1.1.2-arm64.zip`，重启手机。
-2. 把手机证书（CA、客户端证书、私钥）和 `config.json` 放入手机 `/data/adb/afds/network/`，保持 `root:root`，目录 `0700`、文件 `0600`。
-3. 打开模块 WebUI，可在页面里查看连接状态、批准真实请求、设置应用黑名单和隐私配置。
-
-最小配置示例（所有地址/证书都是占位符）：
-
-```json
-{
-  "schema_version": 1,
-  "identity": "phone-main",
-  "host": "afds.example.com",
-  "port": 49157,
-  "server_name": "afds.example.com",
-  "server_ca": "server-ca.pem",
-  "client_certificate": "device-chain.pem",
-  "client_private_key": "device-key.pem",
-  "auto_connect": true,
-  "auto_approve_synthetic": true,
-  "auto_approve_real": true,
-  "heartbeat_interval_ms": 15000,
-  "blocked_packages": [],
-  "privacy": { "private_packages": [], "allow_text_input": true },
-  "reconnect": { "enabled": true, "initial_delay_ms": 1000, "max_delay_ms": 30000, "max_attempts": 0 }
-}
-```
-
-完整字段（心跳、退避、自动合成批准、`blocked_packages`、`privacy`）见 [手机网络配置](docs/phone-network.md)。
-
-### 3. 让通用 AI 使用手机（MCP）
-
-复制 [MCP 配置示例](deploy/mcp-config.example.json) 到本机受限文件（不要提交到 GitHub），填好你的服务器地址和证书路径，然后：
-
-```bash
-AFDS_MCP_CONFIG=/your/mcp-config.json \
-PYTHONPATH=sdk/python \
+```powershell
+$env:AFDS_MCP_CONFIG = Join-Path $profileDir 'mcp.json'
 python -m afds_sdk.mcp
 ```
 
-支持 MCP 的客户端会看到：`afds_device_status`、`afds_real_session_start/end`、`afds_snapshot`、`afds_stream`、`afds_act`。**1.1.x 默认自动批准真实会话，无需在手机确认；仅保留你的手动停止权。**
+这是 stdio 服务，通常由 AI 客户端启动。可直接复制[创建 MCP 指令](skills/README.md#创建-mcp)和[创建 Skill 指令](skills/README.md#创建-skill)，或使用[现成技能](skills/afds/SKILL.md)。各客户端使用自己的配置。认证后，用户交代任务即可，默认由手机自动批准会话。AI 读取画面、执行一个动作、验证效果并继续，不在中途要求批准 AFDS 会话或回复重试。
 
-不知道怎么让 AI 用？把 [AFDS Skill](skills/afds/SKILL.md) 放进 AI 的技能目录，或把 [创建技能提示词](skills/README.md) 交给它。
-
-### 4. 用 Python SDK
-
-```python
-from afds_sdk import NasClient
-
-client = NasClient("afds.example.com", 49157,
-                   cafile="server-ca.pem", certfile="admin.crt", keyfile="admin.key")
-with client:
-    pending = client.request_real_session("phone-main")
-    session = pending.wait(timeout=50)       # 现在去手机 WebUI 点击批准
-    with client.open_real_media(session) as remote:
-        image = remote.snapshot()            # 当前屏幕 PNG
-        remote.tap(600, 1300)                # 按屏幕像素坐标点击
-        frames = remote.stream(frames=3, interval_ms=300)
-    client.stop_session(session)
-```
-
-SDK 详细说明见 [Python SDK README](sdk/python/README.md)。
+MCP 自动处理暂时离线和会话到期。恢复后先观察新截图，不重复发送结果未知的输入。显式停止、撤销、隐私限制和已关闭的自动选项始终有效。MCP 负责会话管理，具体任务由接入的 AI 执行。直接使用[底层 SDK](sdk/python/README.md)时由脚本管理会话。
 
 ## 真实会话如何工作
 
@@ -127,7 +76,7 @@ SDK 详细说明见 [Python SDK README](sdk/python/README.md)。
 - **不落盘：** NAS/手机不将真实屏幕内容写入日志或磁盘；媒体只在经过 mTLS 的当前会话内存中传输。AI 客户端的对话/上下文由你使用的客户端负责，不要将敏感内容提交到不受信任的模型。
 - **不暴露密钥：** 仓库只含示例占位符和**公开的发布验签公钥**，不含真实服务器地址、私钥、证书、部署配置或 QQ 内容。真实签名私钥在本机受限目录，不在仓库。
 - **最小权限：** 应用黑名单仅拦截 `launch`，不能阻止已在前台应用的截图/点击；文本输入不是密码框识别；root/ADB 能绕过手机策略。
-- **停止方式：** 页面红色“立即停止”或 `afds-agent halt`；也可以仅停止当前会话。
+- **停止方式：** 页面红色“立即停止”或 `afds-agent halt`；停止本次会话会同时断开手机网络连接。
 
 详见 [SECURITY.md](SECURITY.md)、[手机配置](docs/phone-network.md) 和 [P1-F 验收](docs/acceptance/P1-F.md)。
 
@@ -136,7 +85,7 @@ SDK 详细说明见 [Python SDK README](sdk/python/README.md)。
 | 状态 | 含义 |
 |---|---|
 | `net-online` | NAS 已连接 |
-| `net-pending:<id>:r` | 有真实请求等待本人在手机上批准 |
+| `net-pending:<id>:r` | 真实请求正在处理，关闭自动批准时需本人批准 |
 | `net-active:<id>:r` | 真实会话进行中 |
 | `net-reconnecting:*` | 按配置重试连接（不恢复旧会话） |
 | `net-stopped` | 已主动断开，不会自动重连 |
@@ -145,11 +94,11 @@ SDK 详细说明见 [Python SDK README](sdk/python/README.md)。
 
 以下只记录系统层问题，不记录测试内容/题目。完整接手排查范围见 [Codex 交接文档](docs/handoff-codex.md)。
 
-- **多客户端认证隔离（待修复，所有者要求）：** 当前 DSH、Codex、临时脚本共用 `admin-laptop` 一套客户端身份/证书，一个身份只允许一条 control 连接，因此并发会出现 `identity_already_connected`。要求改为每个用户/客户端独立证书身份、独立 pin/撤销；不能继续共享认证。修复验收见交接文档 1A。
-- **全自动、不要人工授权/重试（待修复，所有者要求）：** 手机端已默认自动批准所有 scope，但当前会话 120 秒硬到期、重连初期暂不可用、动作结果不确定时，AI 仍会停下要求“重试/确认”。要求全流程自动恢复并自动新建已批准的会话，不需要用户逐次授权或回复“重试”；**只保留所有者的手动停止权**。自动恢复前先截图，不自动重放结果不确定的点击/提交/删除。修复验收见交接文档 1B。
-- **必须经由代理/特定网络路径才能连上 NAS（未解决，优先）：** 2026-12-29 测试中，手机关闭代理直连时显示“NAS 连接中断”；同一时间 Unraid 的 `afds-nas` 容器 `healthy`、`RestartCount=0`，代理网络下对公网入口的 TLS 1.3 握手成功。根因尚未确认，可能是手机所在直连网络的 DNS/路由、ISP 端口可达性、NAT 回环或 IPv6 问题，不是已证实的 TLS/证书错误。不要靠关闭证书校验绕过。
-- **同一客户端证书只允许一条控制连接（临时限制，见上方待修复项）：** `admin-laptop` 同时被 DSH 与 Codex 的 AFDS MCP 使用时会出现 `identity_already_connected`。修复前临时只保留一个 AFDS MCP 客户端，或为不同客户端配置独立证书。重连初期还可能出现短暂的 `ConnectionClosed: not connected`、`online: false / capabilities: []`，应等待 `afds_device_status` 恢复 online 后再 start。
-- **真实会话硬 TTL 约 120 秒（当前限制，待自动续接修复）：** 服务端不会因持续操作而延长；到期后 WebSocket 关闭，SDK 可能表现为 `ConnectionClosed: peer sent WebSocket close`。2026-12-29 服务端日志显示两会话从 `session_approved` 到 `session_stopped` 各恰好 120 秒。当前会话不续期；修复目标是自动新建已批准的新会话且不询问用户，但不要自动重放结果不确定的点击/提交/删除，恢复后先重新截图确认。
+- **开发版身份隔离**　DSH、Codex、本地脚本分别使用独立证书和配置。参见[迁移与回滚](docs/mcp.md#独立身份迁移)。旧环境不会自动迁移。
+- **自动恢复**　MCP 遇到短暂离线会退避重试。明确停止后结束自动恢复。手机的会话停止按钮同时断开网络，需主动重新连接。
+- **重启和切网后的在线状态有延迟。** 首次解锁前通过 Wi-Fi 自动上线约 39 秒。关闭 Wi-Fi 后切到纯 5G 用时 64.2 秒，重新开启 Wi-Fi 后切回用时 94.2 秒。均为单次观察值，见[回归记录](docs/acceptance/P0-reconnect.md)。
+- **并发规则**　每个身份一条控制连接。不同身份可同时在线，同一手机仅有一个待批准或活动会话，争用返回 device_busy。
+- **120 秒硬期限**　下一次工具调用时需要换会话会先截图，返回 reassess。原动作不重放。直连分类、IPv4 选项与 LAN 切换见[手机配置](docs/phone-network.md#直连排障)。
 - **动作 `ok: true` 不等于界面已响应：** 它只表示命令已交给系统输入层；被最近任务/弹窗遮挡时点击可能无效。每次动作后必须重新 `afds_snapshot` 确认，不能只看返回值。
 - **系统最近任务/焦点抢占：** 测试中一次新会话后出现最近任务界面拦截点击；按 `back` 后原页面和选择仍在。具体触发源尚未确认。出现遮挡时先返回、重新截图再做一个动作。
 - **公式小字易受预览缩放影响：** 手机原始截图为 `1200×2608`，部分客户端的图片预览会缩放（测试中显示为 `876×1904`），上标/下标/正负号需要放大或分段核对。不要根据模糊预览盲点。
@@ -169,4 +118,4 @@ SDK 详细说明见 [Python SDK README](sdk/python/README.md)。
 
 ---
 
-**一句话：** 手机留在你手里，批准权也在你手里；AFDS 只是把你主动授予的一次能力，通过你拥有的 NAS 安全地交给 AI 使用。
+**首次登记一次，认证后自动执行，手机端随时停止。**

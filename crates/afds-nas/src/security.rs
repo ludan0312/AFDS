@@ -53,7 +53,11 @@ impl Security {
         tls.send_tls13_tickets = 0;
         tls.max_tls13_tickets = 0;
         tls.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
-        let policy = Arc::new(Policy::load(&config.identity_policy)?);
+        let policy = Arc::new(if std::env::var_os("AFDS_REGISTRY").is_some() {
+            Policy::load_base(&config.identity_policy)?
+        } else {
+            Policy::load(&config.identity_policy)?
+        });
         Ok(Self {
             tls: Arc::new(tls),
             policy,
